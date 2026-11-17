@@ -1,0 +1,44 @@
+# =============================================================================
+# .editorconfig — PNSR.SGPI Backend
+# Estándar de formato de código para el equipo OTI.
+# Compatible con Visual Studio, VS Code, Rider y dotnet format.
+# =============================================================================
+
+root = true
+
+# --- Configuración base para todos los archivos ---
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# --- Archivos C# ---
+[*.cs]
+indent_size = 4
+
+# --- Archivos de proyecto y solución ---
+[*.{csproj,slnx,props,targets}]
+indent_size = 2
+
+# --- Archivos JSON ---
+[*.json]
+indent_size = 2
+
+# --- Archivos YAML ---
+[*.{yml,yaml}]
+indent_size = 2
+
+# --- Archivos Markdown ---
+[*.md]
+trim_trailing_whitespace = false
+
+# --- Scripts Bash ---
+[*.sh]
+end_of_line = lf
+
+# --- Scripts PowerShell / CMD ---
+[*.{ps1,cmd,bat}]
+end_of_line = crlf

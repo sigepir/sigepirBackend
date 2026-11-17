@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="PNSR.SGPI.Api/PNSR.SGPI.Api.csproj" />
+  <Project Path="PNSR.SGPI.Application/PNSR.SGPI.Application.csproj" />
+  <Project Path="PNSR.SGPI.Domain/PNSR.SGPI.Domain.csproj" />
+  <Project Path="PNSR.SGPI.Infrastructure/PNSR.SGPI.Infrastructure.csproj" />
+</Solution>

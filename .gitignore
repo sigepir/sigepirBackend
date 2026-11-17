@@ -1,0 +1,146 @@
+# =============================================================================
+# .gitignore — PNSR.SGPI Backend (.NET 10 / ASP.NET Core / EF Core)
+# Proyecto: Sistema de Seguimiento y Control de Proyectos de Inversión
+# Entidad:  Programa Nacional de Saneamiento Rural (PNSR) — MVCS
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. DIRECTORIOS DE COMPILACIÓN Y ARTEFACTOS .NET
+# -----------------------------------------------------------------------------
+# Carpetas generadas por `dotnet build` y `dotnet publish`
+[Bb]in/
+[Oo]bj/
+
+# Directorio de publicación de producción
+publish/
+out/
+
+# -----------------------------------------------------------------------------
+# 2. VISUAL STUDIO Y VISUAL STUDIO CODE
+# -----------------------------------------------------------------------------
+# Carpeta de configuración local de Visual Studio (caché, configuraciones de usuario)
+.vs/
+
+# Archivos de usuario de proyecto (rutas locales, perfiles de depuración personales)
+*.csproj.user
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Archivos de caché de Visual Studio
+*_i.c
+*_p.c
+*_h.h
+*.ilk
+*.meta
+*.obj
+*.iobj
+*.pch
+*.pdb
+*.ipdb
+*.pgc
+*.pgd
+*.rsp
+*.sbr
+*.tlb
+*.tli
+*.tlh
+*.tmp
+*.tmp_proj
+*_wpftmp.csproj
+*.vspscc
+*.vssscc
+
+# Carpetas de configuración de VS Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# JetBrains Rider
+.idea/
+*.sln.iml
+
+# -----------------------------------------------------------------------------
+# 3. PAQUETES NUGET
+# -----------------------------------------------------------------------------
+# La carpeta de paquetes restaurados (se regenera con `dotnet restore`)
+packages/
+*.nupkg
+*.snupkg
+
+# Archivo de bloqueo de NuGet (opcional; descomentar si se desea versionar)
+# packages.lock.json
+
+# -----------------------------------------------------------------------------
+# 4. ARCHIVOS DE CONFIGURACIÓN SENSIBLE
+# -----------------------------------------------------------------------------
+# Secretos de usuario de .NET (User Secrets) — NUNCA versionar
+# La carpeta real está en %APPDATA%/Microsoft/UserSecrets, pero por precaución:
+secrets.json
+
+# Archivos de configuración con credenciales locales
+appsettings.*.local.json
+appsettings.Production.json
+
+# Variables de entorno locales
+.env
+.env.*
+!.env.example
+
+# -----------------------------------------------------------------------------
+# 5. ENTITY FRAMEWORK CORE — MIGRACIONES (selectivo)
+# -----------------------------------------------------------------------------
+# NO ignorar la carpeta Migrations/ — las migraciones SÍ se versionan.
+# Solo ignorar el snapshot si se regenera automáticamente (no recomendado).
+
+# -----------------------------------------------------------------------------
+# 6. LOGS Y ARCHIVOS TEMPORALES
+# -----------------------------------------------------------------------------
+logs/
+*.log
+*.txt.log
+nlog-*.log
+Serilog-*.log
+
+# Archivos temporales del sistema operativo
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.stackdump
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# -----------------------------------------------------------------------------
+# 7. HERRAMIENTAS DE TESTING Y COBERTURA
+# -----------------------------------------------------------------------------
+# Resultados de pruebas
+[Tt]est[Rr]esult*/
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+*.trx
+
+# -----------------------------------------------------------------------------
+# 8. DOCKER (archivos generados, no la configuración)
+# -----------------------------------------------------------------------------
+# No ignorar Dockerfile ni docker-compose.yml — esos SÍ se versionan
+docker-compose.override.yml
+
+# -----------------------------------------------------------------------------
+# 9. CERTIFICADOS Y CLAVES (SEGURIDAD)
+# -----------------------------------------------------------------------------
+*.pfx
+*.p12
+*.key
+*.pem
+*.crt
+*.cer
+!*.crt.example

@@ -1,0 +1,60 @@
+# =============================================================================
+# .gitattributes — PNSR.SGPI Backend
+# Normalización de finales de línea y tratamiento de archivos binarios.
+# =============================================================================
+
+# --- Normalización automática de texto ---
+# Git convierte CRLF → LF al hacer commit y LF → nativo del SO al checkout.
+* text=auto eol=lf
+
+# --- Archivos de código fuente (.NET / C#) ---
+*.cs        text diff=csharp
+*.csproj    text
+*.slnx      text
+*.sln       text
+*.json      text
+*.xml       text
+*.config    text
+*.props     text
+*.targets   text
+*.razor     text
+*.cshtml    text
+
+# --- Scripts y configuración ---
+*.sh        text eol=lf
+*.bash      text eol=lf
+*.ps1       text eol=crlf
+*.cmd       text eol=crlf
+*.bat       text eol=crlf
+
+# --- Documentación ---
+*.md        text diff=markdown
+*.txt       text
+*.yml       text
+*.yaml      text
+
+# --- Web / Frontend ---
+*.html      text diff=html
+*.css       text diff=css
+*.js        text
+*.ts        text
+
+# --- SQL ---
+*.sql       text
+
+# --- Docker ---
+Dockerfile  text
+*.dockerignore text
+
+# --- Archivos binarios (no diff, no merge) ---
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.ico       binary
+*.svg       text
+*.pdf       binary
+*.zip       binary
+*.dll       binary
+*.exe       binary
+*.pfx       binary
