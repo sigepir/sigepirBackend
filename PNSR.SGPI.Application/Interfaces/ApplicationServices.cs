@@ -1,0 +1,123 @@
+using PNSR.SGPI.Application.DTOs;
+
+namespace PNSR.SGPI.Application.Interfaces;
+
+public interface IAuthService
+{
+    Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
+    Task<LoginResponse> RefreshAsync(RefreshTokenRequest request, CancellationToken ct = default);
+    Task LogoutAsync(CancellationToken ct = default);
+    Task<MeResponse> GetMeAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<MenuItemDto>> GetMyMenusAsync(CancellationToken ct = default);
+    Task UpdatePreferenciaNavAsync(PreferenciaNavRequest request, CancellationToken ct = default);
+}
+
+public interface ICatalogoQueryService
+{
+    Task<CatalogosLoteDto> GetAllAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<CatalogoItemDto>> GetByCodeAsync(string codigo, CancellationToken ct = default);
+    Task<IReadOnlyList<UnidadOrganicaDto>> GetUnidadesOrganicasAsync(CancellationToken ct = default);
+    Task<EscalasRiesgoDto> GetEscalasRiesgoAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<TipoAlertaDto>> GetTiposAlertaAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<UbigeoDto>> GetUbigeoCascadeAsync(string? dep, string? prov, CancellationToken ct = default);
+}
+
+public interface IParametroService
+{
+    Task<ParametrosConfigDto> GetConfigAsync(CancellationToken ct = default);
+    Task<ParametrosConfigDto> UpdateConfigAsync(UpdateParametrosRequest request, CancellationToken ct = default);
+    Task<EscalasRiesgoDto> RestablecerOeceAsync(CancellationToken ct = default);
+}
+
+public interface IProyectoService
+{
+    Task<DashboardResumenDto> GetDashboardResumenAsync(string? uo, string? pri, string? tipoCartera, CancellationToken ct = default);
+    Task<BusquedaGlobalResponse> SearchGlobalAsync(string query, CancellationToken ct = default);
+    Task<PagedResult<ProyectoResumenDto>> GetProyectosAsync(ProyectoFilterQuery filter, CancellationToken ct = default);
+    Task<ProyectoFicha360Dto> GetFicha360Async(string cui, CancellationToken ct = default);
+    Task<HitoDto> ReprogramarHitoAsync(string cui, long hitoId, ReprogramarHitoRequest request, int? ifMatchVersion, CancellationToken ct = default);
+    Task<ContrasteFuenteDto> ConciliarContrasteAsync(string cui, long contrasteId, ConciliarContrasteRequest request, CancellationToken ct = default);
+}
+
+public interface ISeguimientoService
+{
+    Task<SeguimientoBandejaResponse> GetBandejaAsync(CancellationToken ct = default);
+    Task<SeguimientoBandejaItemDto> RegistrarSeguimientoAsync(string cui, SeguimientoSemanalRequest request, CancellationToken ct = default);
+    Task ConfirmarRevisionRiesgosAsync(string cui, CancellationToken ct = default);
+}
+
+public interface IRiesgoService
+{
+    Task<IReadOnlyList<RiesgoResumenDto>> GetRiesgosAsync(string? uo, string? q, string? niv, string? est, string? p, string? i, string? cat, CancellationToken ct = default);
+    Task<RiesgoDetalleDto> GetByIdAsync(long id, CancellationToken ct = default);
+    Task<RiesgoDetalleDto> CreateAsync(RiesgoUpsertRequest request, CancellationToken ct = default);
+    Task<RiesgoDetalleDto> UpdateAsync(long id, RiesgoUpsertRequest request, int? ifMatchVersion, CancellationToken ct = default);
+    Task<RiesgoDetalleDto> AceptarAsync(long id, CancellationToken ct = default);
+    Task<RiesgoDetalleDto> RechazarAsync(long id, RechazarRiesgoRequest request, CancellationToken ct = default);
+    Task<RiesgoDetalleDto> ValidarAsync(long id, CancellationToken ct = default);
+    Task<RiesgoDetalleDto> ObservarAsync(long id, ObservarRiesgoRequest request, CancellationToken ct = default);
+}
+
+public interface ICompromisoService
+{
+    Task<CompromisosBandejaResponse> GetCompromisosAsync(CancellationToken ct = default);
+    Task<CompromisoDto> CreateAsync(CompromisoUpsertRequest request, CancellationToken ct = default);
+    Task<CompromisoDto> UpdateAsync(long id, CompromisoUpsertRequest request, int? ifMatchVersion, CancellationToken ct = default);
+}
+
+public interface IPriorizadoService
+{
+    Task<PriorizadosEstadoResponse> GetEstadoAsync(CancellationToken ct = default);
+    Task<PriorizadosEstadoResponse> AplicarCambioAsync(PriorizadoUpsertRequest request, CancellationToken ct = default);
+}
+
+public interface IAlertaService
+{
+    Task<AlertasResumenResponse> GetAlertasAsync(string? severidad, CancellationToken ct = default);
+    Task<int> RecalcularAlertasAsync(CancellationToken ct = default);
+}
+
+public interface IReporteService
+{
+    Task<AyudaMemoriaDto> GetAyudaMemoriaJsonAsync(string cui, string tipo, CancellationToken ct = default);
+    Task<GeneratedFileResult> ExportAyudaMemoriaAsync(string cui, string tipo, string formato, CancellationToken ct = default);
+    Task<GeneratedFileResult> ExportReporteTabularAsync(string tipo, string formato, CancellationToken ct = default);
+    Task<VerificacionDocumentoDto?> VerificarCodigoAsync(string codigo, CancellationToken ct = default);
+    Task<PagedResult<ExportacionBitacoraDto>> GetBitacoraAsync(int page, int pageSize, CancellationToken ct = default);
+}
+
+public interface IArchivoService
+{
+    Task<ArchivoMetadataDto> UploadAsync(Stream content, string fileName, string mimeType, string entidadTipo, long entidadId, string tipoEvidenciaCodigo, CancellationToken ct = default);
+    Task<(Stream Content, string MimeType, string FileName)?> DownloadAsync(long archivoId, CancellationToken ct = default);
+    Task<int> VerifyPendingFilesAsync(CancellationToken ct = default);
+}
+
+public interface ISincronizacionService
+{
+    Task<IReadOnlyList<LoteCargaDto>> GetLotesAsync(CancellationToken ct = default);
+    Task<LoteCargaDto> EjecutarSyncAsync(string fuenteCodigo, Stream? csvStream = null, CancellationToken ct = default);
+}
+
+public interface IAdminAuditoriaService
+{
+    Task<PagedResult<EventoAuditoriaDto>> GetEventosAuditoriaAsync(string? entidad, long? usuarioId, DateTimeOffset? desde, DateTimeOffset? hasta, Guid? correlacionId, int page, int pageSize, CancellationToken ct = default);
+    Task<IReadOnlyList<UsuarioAdminDto>> GetUsuariosAsync(CancellationToken ct = default);
+    Task<UsuarioAdminDto> UpsertUsuarioAsync(UsuarioAdminUpsertRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<RolAdminDto>> GetRolesAsync(CancellationToken ct = default);
+    Task LogAccesoDenegadoAsync(string ruta, string metodo, string? permisoFaltante, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Servicio de interoperabilidad geoespacial (GIS / OpenLayers / ArcGIS REST) para el visor del PNSR.
+/// Combina la georreferenciación oficial de OGEI-MVCS (portalgis.vivienda.gob.pe) y GeoInvierte-MEF
+/// con la matriz de riesgos 5x5, alertas, presupuesto SIAF y unidades operativas del PNSR.
+/// </summary>
+public interface IGisService
+{
+    Task<GisMapaResumenResponse> GetProyectosRiesgosPuntosAsync(GisFilterQuery filter, CancellationToken ct = default);
+    Task<GeoJsonFeatureCollectionDto> GetProyectosRiesgosGeoJsonAsync(GisFilterQuery filter, CancellationToken ct = default);
+    Task<GisProyectoRiesgoPointDto?> GetProyectoGeorreferenciaByCuiAsync(string cui, bool refreshFromArcGis = false, CancellationToken ct = default);
+    Task<IReadOnlyList<GisProyectoRiesgoPointDto>> FetchCarteraArcGisMvcsAsync(int maxRecords = 500, bool forceRefresh = false, CancellationToken ct = default);
+    GisCapasCatalogoResponse GetCatalogoCapasOficiales();
+}
