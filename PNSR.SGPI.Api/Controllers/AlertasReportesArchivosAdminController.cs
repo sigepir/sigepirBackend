@@ -1,0 +1,142 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using PNSR.SGPI.Application.DTOs;
+using PNSR.SGPI.Application.Interfaces;
+using PNSR.SGPI.Application.Security;
+
+namespace PNSR.SGPI.Api.Controllers;
+
+[ApiController]
+[Route("api/v1")]
+[Authorize]
+public sealed class AlertasReportesArchivosAdminController(
+    IAlertaService alertaService,
+    IReporteService reporteService,
+    IArchivoService archivoService,
+    ISincronizacionService sincronizacionService,
+    IAdminAuditoriaService adminAuditoriaService) : ControllerBase
+{
+    [HttpGet("alertas")]
+    [Authorize(Policy = PermissionCodes.AlertasVer)]
+    public async Task<ActionResult<AlertasResumenResponse>> GetAlertas([FromQuery] string? sev, CancellationToken ct)
+        => Ok(await alertaService.GetAlertasAsync(sev, ct));
+
+    [HttpGet("reportes/ayuda-memoria/{cui}")]
+    [Authorize(Policy = PermissionCodes.ReportesExportarOficial)]
+    public async Task<IActionResult> GetAyudaMemoria(
+        [FromRoute] string cui,
+        [FromQuery] string tipo = "ej",
+        [FromQuery] string formato = "json",
+        CancellationToken ct = default)
+    {
+        if (formato.Equals("json", StringComparison.OrdinalIgnoreCase))
+            return Ok(await reporteService.GetAyudaMemoriaJsonAsync(cui, tipo, ct));
+
+        var file = await reporteService.ExportAyudaMemoriaAsync(cui, tipo, formato, ct);
+        Response.Headers["X-Verification-Code"] = file.CodigoVerificacion;
+        Response.Headers["X-Content-Sha256"] = file.HashSha256;
+        return File(file.Content, file.ContentType, file.FileName);
+    }
+
+    [HttpGet("reportes/exportar/{tipo}")]
+    [Authorize(Policy = PermissionCodes.ReportesExportarOficial)]
+    public async Task<IActionResult> ExportTabular(
+        [FromRoute] string tipo,
+        [FromQuery] string formato = "xlsx",
+        CancellationToken ct = default)
+    {
+        var file = await reporteService.ExportReporteTabularAsync(tipo, formato, ct);
+        Response.Headers["X-Verification-Code"] = file.CodigoVerificacion;
+        Response.Headers["X-Content-Sha256"] = file.HashSha256;
+        return File(file.Content, file.ContentType, file.FileName);
+    }
+
+    [HttpGet("reportes/verificar/{codigo}")]
+    [Authorize(Policy = PermissionCodes.ReportesVerificar)]
+    public async Task<ActionResult<VerificacionDocumentoDto>> VerificarCodigo([FromRoute] string codigo, CancellationToken ct)
+    {
+        var result = await reporteService.VerificarCodigoAsync(codigo, ct);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    [HttpGet("reportes/bitacora")]
+    [Authorize(Policy = PermissionCodes.ReportesVer)]
+    public async Task<ActionResult<PagedResult<ExportacionBitacoraDto>>> GetBitacora(
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
+        => Ok(await reporteService.GetBitacoraAsync(page, pageSize, ct));
+
+    [HttpPost("archivos")]
+    [Authorize(Policy = PermissionCodes.ArchivosSubir)]
+    [RequestSizeLimit(25 * 1024 * 1024)]
+    public async Task<ActionResult<ArchivoMetadataDto>> UploadArchivo(
+        IFormFile file,
+        [FromForm] string entidadTipo,
+        [FromForm] long entidadId,
+        [FromForm] string tipoEvidencia,
+        CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+            return BadRequest(new ProblemDetails { Title = "Archivo vacío", Detail = "Debe adjuntar un archivo válido." });
+
+        await using var stream = file.OpenReadStream();
+        var meta = await archivoService.UploadAsync(stream, file.FileName, file.ContentType, entidadTipo, entidadId, tipoEvidencia, ct);
+        return Created($"/api/v1/archivos/{meta.Id}/descargar", meta);
+    }
+
+    [HttpGet("archivos/{id:long}/descargar")]
+    [Authorize(Policy = PermissionCodes.ArchivosDescargar)]
+    public async Task<IActionResult> DownloadArchivo([FromRoute] long id, CancellationToken ct)
+    {
+        var result = await archivoService.DownloadAsync(id, ct);
+        if (result is null) return NotFound();
+        return File(result.Value.Content, result.Value.MimeType, result.Value.FileName);
+    }
+
+    [HttpGet("sincronizacion/lotes")]
+    [Authorize(Policy = PermissionCodes.SincronizacionVer)]
+    public async Task<ActionResult<IReadOnlyList<LoteCargaDto>>> GetLotes(CancellationToken ct)
+        => Ok(await sincronizacionService.GetLotesAsync(ct));
+
+    [HttpPost("sincronizacion/{fuenteCodigo}/ejecutar")]
+    [Authorize(Policy = PermissionCodes.SincronizacionEjecutar)]
+    public async Task<ActionResult<LoteCargaDto>> EjecutarSync([FromRoute] string fuenteCodigo, IFormFile? csvFile, CancellationToken ct)
+    {
+        Stream? stream = csvFile?.OpenReadStream();
+        try
+        {
+            var lote = await sincronizacionService.EjecutarSyncAsync(fuenteCodigo, stream, ct);
+            return Accepted(lote);
+        }
+        finally
+        {
+            if (stream is not null) await stream.DisposeAsync();
+        }
+    }
+
+    [HttpGet("auditoria/eventos")]
+    [Authorize(Policy = PermissionCodes.AuditoriaVer)]
+    public async Task<ActionResult<PagedResult<EventoAuditoriaDto>>> GetEventosAuditoria(
+        [FromQuery] string? entidad, [FromQuery] long? usuarioId,
+        [FromQuery] DateTimeOffset? desde, [FromQuery] DateTimeOffset? hasta,
+        [FromQuery] Guid? correlacionId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25,
+        CancellationToken ct = default)
+        => Ok(await adminAuditoriaService.GetEventosAuditoriaAsync(entidad, usuarioId, desde, hasta, correlacionId, page, pageSize, ct));
+
+    [HttpGet("admin/usuarios")]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    public async Task<ActionResult<IReadOnlyList<UsuarioAdminDto>>> GetUsuarios(CancellationToken ct)
+        => Ok(await adminAuditoriaService.GetUsuariosAsync(ct));
+
+    [HttpPost("admin/usuarios")]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    public async Task<ActionResult<UsuarioAdminDto>> UpsertUsuario([FromBody] UsuarioAdminUpsertRequest request, CancellationToken ct)
+    {
+        var user = await adminAuditoriaService.UpsertUsuarioAsync(request, ct);
+        return Created($"/api/v1/admin/usuarios/{user.Id}", user);
+    }
+
+    [HttpGet("admin/roles")]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    public async Task<ActionResult<IReadOnlyList<RolAdminDto>>> GetRoles(CancellationToken ct)
+        => Ok(await adminAuditoriaService.GetRolesAsync(ct));
+}

@@ -3,4 +3,6 @@
   <Project Path="PNSR.SGPI.Application/PNSR.SGPI.Application.csproj" />
   <Project Path="PNSR.SGPI.Domain/PNSR.SGPI.Domain.csproj" />
   <Project Path="PNSR.SGPI.Infrastructure/PNSR.SGPI.Infrastructure.csproj" />
+  <Project Path="tests/PNSR.SGPI.Domain.Tests/PNSR.SGPI.Domain.Tests.csproj" />
+  <Project Path="tests/PNSR.SGPI.Integration.Tests/PNSR.SGPI.Integration.Tests.csproj" />
 </Solution>

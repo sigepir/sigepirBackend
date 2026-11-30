@@ -1,6 +1,34 @@
 @PNSR.SGPI.Api_HostAddress = http://localhost:5066
+@cui = 2303142
 
-GET {{PNSR.SGPI.Api_HostAddress}}/weatherforecast/
+# ==============================================================================
+# ENDPOINTS GIS / ARCGIS / OPENLAYERS (Para el Desarrollador GIS)
+# ==============================================================================
+
+### 1. Catálogo de Capas ArcGIS Oficiales (MVCS OGEI & MEF GeoInvierte) + Paleta Semáforo
+GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/capas-oficiales
 Accept: application/json
 
-###
+### 2. Puntos de Proyectos y Semáforo de Riesgos (Compatible 1:1 con MapaProjectPoint[])
+GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/proyectos-riesgos
+Accept: application/json
+
+### 3. Puntos de Proyectos Filtrados (ej. Solo Riesgos Altos y Críticos o por Unidad Operativa)
+GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/proyectos-riesgos?nivelRiesgo=altos&uo=UTP
+Accept: application/json
+
+### 4. GeoJSON FeatureCollection RFC 7946 (Listo para VectorSource + GeoJSON en OpenLayers)
+GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/proyectos-riesgos.geojson
+Accept: application/geo+json
+
+### 5. Consulta Georreferenciada por CUI (Cruza BD Local + OGEI Mapa_Inversiones_MEF + Mapa_Proyectos_PIP_MVCS + GeoInvierte)
+GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/proyectos/{{cui}}
+Accept: application/json
+
+### 6. Cartera Activa Completa del PNSR (~388 proyectos reales en OGEI-MVCS + Presupuesto SIAF 2026 + Coordenadas)
+GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/arcgis-mvcs/cartera-pnsr?maxRecords=500
+Accept: application/json
+
+### 7. Cartera Activa Completa del PNSR en GeoJSON RFC 7946 (con filtro opcional por departamento)
+GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/arcgis-mvcs/cartera-pnsr.geojson?dep=AYACUCHO
+Accept: application/geo+json

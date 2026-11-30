@@ -1,122 +1,152 @@
-// ============================================================================
-// Archivo: Program.cs
-// Capa:    PNSR.SGPI.Api (Punto de entrada)
-// Descripción: Configuración principal de la aplicación .NET 10.
-//              Utiliza Minimal Hosting Model con Controllers.
-//              Incluye: CORS para Angular, Swagger con JWT, autenticación
-//              y registro de servicios de infraestructura.
-// ============================================================================
-
+using System.Text.Json;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.OpenApi;
+using PNSR.SGPI.Api.Middleware;
+using PNSR.SGPI.Api.Services;
+using PNSR.SGPI.Application.Interfaces;
 using PNSR.SGPI.Infrastructure;
+using PNSR.SGPI.Infrastructure.Persistence;
+using PNSR.SGPI.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// =============================================================================
-// 1. REGISTRO DE SERVICIOS
-// =============================================================================
+// 1. Servicios Web API, ProblemDetails (RFC 9457), HealthChecks y Contexto de Usuario
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUserService, HttpCurrentUserService>();
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, ForbiddenAuditAuthorizationMiddlewareResultHandler>();
 
-// Agrega los controladores MVC al contenedor de servicios
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks()
+    .AddCheck<SqlServerHealthCheck>("sqlserver");
 
-// Agrega los servicios de la capa de infraestructura (DbContext, JWT, HttpClients)
+// Rate limiting contra fuerza bruta en /auth/* y protección general de API
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("auth", limiter =>
+    {
+        limiter.PermitLimit = 15;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 300,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+});
+
+// 2. Infraestructura Clean Architecture (EF Core 5 esquemas MVCS, RBAC, Puertos externos)
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// =============================================================================
-// 2. CONFIGURACIÓN DE CORS — Permite peticiones desde el frontend Angular
-// =============================================================================
+// 3. CORS para el frontend Angular 22 (configurable por ambiente vía Cors:AllowedOrigins)
+var allowedCorsOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:4200"];
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AngularDevPolicy", policy =>
+    options.AddPolicy("FrontendCorsPolicy", policy =>
     {
         policy
-            .WithOrigins("http://localhost:4200")  // Origen del frontend Angular
-            .AllowAnyHeader()                      // Permite cualquier cabecera (Authorization, Content-Type, etc.)
-            .AllowAnyMethod()                      // Permite todos los métodos HTTP (GET, POST, PUT, DELETE, etc.)
-            .AllowCredentials();                   // Permite el envío de cookies y credenciales
+            .WithOrigins(allowedCorsOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .WithExposedHeaders("X-Correlation-Id", "X-Verification-Code", "X-Content-Sha256")
+            .AllowCredentials();
     });
 });
 
-// =============================================================================
-// 3. CONFIGURACIÓN DE SWAGGER / OPENAPI CON SOPORTE JWT
-// =============================================================================
+// 4. OpenAPI / Swagger con soporte JWT Bearer
 builder.Services.AddEndpointsApiExplorer();
-
 builder.Services.AddSwaggerGen(options =>
 {
-    // Información general del API para la documentación de Swagger
     options.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "PNSR SGPI — API de Seguimiento de Proyectos de Inversión",
+        Title = "PNSR SSCPI — API de Seguimiento de Proyectos de Inversión",
         Version = "v1",
-        Description = "API del Sistema de Seguimiento y Control de Proyectos de Inversión " +
-                      "del Programa Nacional de Saneamiento Rural (PNSR) — " +
-                      "Ministerio de Vivienda, Construcción y Saneamiento.",
-        Contact = new OpenApiContact
-        {
-            Name = "Equipo PNSR - Oficina de Tecnologías de la Información",
-            Email = "soporte.sgpi@pnsr.gob.pe"
-        }
+        Description = "API REST (/api/v1) del Sistema de Seguimiento de Proyectos de Inversión del PNSR (MVCS — RD N.° 001-2023-VIVIENDA/OGEI)."
     });
 
-    // Esquema de seguridad JWT Bearer para el botón de autorización en Swagger
-    var jwtSecurityScheme = new OpenApiSecurityScheme
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
-        Description = "Ingrese el token JWT con el prefijo Bearer.\n\nEjemplo: **Bearer eyJhbGciOiJIUzI1NiIs...**",
+        Description = "Ingrese el token JWT con el prefijo Bearer.",
         In = ParameterLocation.Header,
         Type = SecuritySchemeType.Http,
         Scheme = "bearer",
         BearerFormat = "JWT"
-    };
+    });
 
-    // Registra el esquema de seguridad en Swagger con identificador "Bearer"
-    options.AddSecurityDefinition("Bearer", jwtSecurityScheme);
-
-    // Aplica el esquema de seguridad globalmente a todos los endpoints.
-    // Swashbuckle v11 requiere un Func<OpenApiDocument, OpenApiSecurityRequirement>.
     options.AddSecurityRequirement(_ => new OpenApiSecurityRequirement
     {
         { new OpenApiSecuritySchemeReference("Bearer"), new List<string>() }
     });
 });
 
-// =============================================================================
-// CONSTRUCCIÓN DE LA APLICACIÓN
-// =============================================================================
 var app = builder.Build();
 
-// =============================================================================
-// 4. CONFIGURACIÓN DEL PIPELINE DE MIDDLEWARE
-// =============================================================================
+// 5. Pipeline HTTP
+app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseMiddleware<RequestAuditLoggingMiddleware>();
+app.UseMiddleware<GlobalExceptionMiddleware>();
 
-// Habilita Swagger solo en entorno de desarrollo
 if (app.Environment.IsDevelopment())
 {
+    await DevDatabaseBootstrap.SeedDevelopmentDataAsync(app.Services);
     app.UseSwagger();
     app.UseSwaggerUI(options =>
     {
-        options.SwaggerEndpoint("/swagger/v1/swagger.json", "PNSR SGPI API v1");
-        options.DocumentTitle = "SGPI — Documentación del API";
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "PNSR SSCPI API v1");
+        options.DocumentTitle = "SSCPI — Documentación del API";
     });
 }
 
-// Redirige las peticiones HTTP a HTTPS
-app.UseHttpsRedirection();
-
-// Aplica la política de CORS configurada para Angular
-app.UseCors("AngularDevPolicy");
-
-// Middleware de autenticación — valida el token JWT en cada petición
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+app.UseCors("FrontendCorsPolicy");
+app.UseRateLimiter();
 app.UseAuthentication();
-
-// Middleware de autorización — verifica permisos y roles
 app.UseAuthorization();
+app.UseMiddleware<IdempotencyMiddleware>();
 
-// Mapea los controladores MVC al pipeline de rutas
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    ResponseWriter = async (context, report) =>
+    {
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+        {
+            status = report.Status.ToString(),
+            checks = report.Entries.Select(e => new { name = e.Key, status = e.Value.Status.ToString(), description = e.Value.Description })
+        }));
+    }
+});
 app.MapControllers();
 
-// =============================================================================
-// INICIO DE LA APLICACIÓN
-// =============================================================================
 app.Run();
+
+public partial class Program;
+
+file sealed class SqlServerHealthCheck(IServiceScopeFactory scopeFactory) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await db.Database.CanConnectAsync(cancellationToken)
+            ? HealthCheckResult.Healthy("BD_SSCPI disponible")
+            : HealthCheckResult.Unhealthy("No hay conexión con BD_SSCPI");
+    }
+}
