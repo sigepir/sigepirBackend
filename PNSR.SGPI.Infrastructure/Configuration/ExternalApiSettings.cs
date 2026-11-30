@@ -40,4 +40,13 @@ public record ExternalApiSettings
 
     /// <summary>URL base del API de SSP del MVCS (seguimiento de proyectos).</summary>
     public required string SspMvcsUrl { get; init; }
+
+    /// <summary>Proveedor activo de cartera SSP: OGEI_ARCGIS o HTTP_SSP.</summary>
+    public string SspProvider { get; init; } = "OGEI_ARCGIS";
+
+    /// <summary>URL base de Datos Abiertos MEF (CKAN).</summary>
+    public string MefDatosAbiertosUrl { get; init; } = "https://api.datosabiertos.mef.gob.pe/";
+
+    /// <summary>URL base del servicio web SSI / Invierte.pe del MEF.</summary>
+    public string InvierteWsUrl { get; init; } = "https://ofi5.mef.gob.pe/invierteWS/";
 }

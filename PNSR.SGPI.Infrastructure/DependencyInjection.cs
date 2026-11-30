@@ -1,76 +1,67 @@
-// ============================================================================
-// Archivo: DependencyInjection.cs
-// Capa:    PNSR.SGPI.Infrastructure
-// Descripción: Clase estática con el método de extensión AddInfrastructure que
-//              centraliza el registro de todos los servicios de infraestructura:
-//              DbContext (SQL Server), autenticación JWT Bearer y clientes HTTP
-//              para las APIs externas (SEACE, SSI-MEF, SSP-MVCS).
-// ============================================================================
-
 using System.Text;
+using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using PNSR.SGPI.Application.Interfaces;
+using PNSR.SGPI.Application.Security;
+using PNSR.SGPI.Application.Validators;
+using PNSR.SGPI.Domain.Services;
 using PNSR.SGPI.Infrastructure.Configuration;
 using PNSR.SGPI.Infrastructure.ExternalServices;
 using PNSR.SGPI.Infrastructure.Persistence;
-using PNSR.SGPI.Application.Interfaces;
+using PNSR.SGPI.Infrastructure.Persistence.Interceptors;
+using PNSR.SGPI.Infrastructure.Services;
 
 namespace PNSR.SGPI.Infrastructure;
 
-/// <summary>
-/// Clase estática que expone el método de extensión para registrar
-/// todos los servicios de la capa de infraestructura en el contenedor de DI.
-/// </summary>
 public static class DependencyInjection
 {
-    /// <summary>
-    /// Registra los servicios de infraestructura: base de datos, autenticación
-    /// y clientes HTTP para APIs externas.
-    /// </summary>
-    /// <param name="services">Colección de servicios del contenedor de DI.</param>
-    /// <param name="configuration">Configuración de la aplicación (appsettings).</param>
-    /// <returns>La colección de servicios con los registros añadidos.</returns>
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // =====================================================================
-        // 1. CONFIGURACIÓN DE ENTITY FRAMEWORK CORE — SQL SERVER 2022
-        // =====================================================================
-        services.AddDbContext<ApplicationDbContext>(options =>
+        services.AddSingleton(TimeProvider.System);
+        services.AddMemoryCache();
+
+        // 1. Servicios puros de Dominio
+        services.AddSingleton<RiskScoringService>();
+        services.AddSingleton<ProjectProjectionService>();
+        services.AddSingleton<AlertEvaluationService>();
+        services.AddSingleton<ProgressReconciliationService>();
+        services.AddSingleton<PasswordPolicyValidator>();
+
+        // 2. FluentValidation (capa Application)
+        services.AddValidatorsFromAssemblyContaining<LoginRequestValidator>();
+
+        // 3. Interceptores MVCS + DbContext SQL Server (BD_SSCPI)
+        services.AddScoped<SoftDeleteSaveChangesInterceptor>();
+        services.AddScoped<AuditFieldsSaveChangesInterceptor>();
+        services.AddScoped<AuditEventSaveChangesInterceptor>();
+
+        services.AddDbContext<ApplicationDbContext>((sp, options) =>
+        {
             options.UseSqlServer(
                 configuration.GetConnectionString("SqlServerConnection"),
                 sqlOptions =>
                 {
-                    // Habilita la resiliencia ante errores transitorios de SQL Server
-                    sqlOptions.EnableRetryOnFailure(
-                        maxRetryCount: 3,
-                        maxRetryDelay: TimeSpan.FromSeconds(10),
-                        errorNumbersToAdd: null);
+                    sqlOptions.EnableRetryOnFailure(3, TimeSpan.FromSeconds(10), null);
+                    sqlOptions.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName);
+                });
 
-                    // Especifica el ensamblado donde se encuentran las migraciones
-                    sqlOptions.MigrationsAssembly(
-                        typeof(ApplicationDbContext).Assembly.FullName);
-                }));
+            options.AddInterceptors(
+                sp.GetRequiredService<SoftDeleteSaveChangesInterceptor>(),
+                sp.GetRequiredService<AuditFieldsSaveChangesInterceptor>(),
+                sp.GetRequiredService<AuditEventSaveChangesInterceptor>());
+        });
 
-        // =====================================================================
-        // 2. CONFIGURACIÓN DE AUTENTICACIÓN JWT BEARER
-        // =====================================================================
-
-        // Vincula la sección "JwtSettings" del appsettings al record de configuración
-        var jwtSettings = configuration
-            .GetSection("JwtSettings")
-            .Get<JwtSettings>()
-            ?? throw new InvalidOperationException(
-                "La sección 'JwtSettings' no está configurada en el appsettings.");
-
-        // Registra el record como singleton para inyectarlo donde se necesite
+        // 4. Autenticación JWT Bearer + Políticas RBAC por permiso atómico
+        var jwtSettings = configuration.GetSection("JwtSettings").Get<JwtSettings>()
+            ?? throw new InvalidOperationException("La sección 'JwtSettings' no está configurada en el appsettings.");
         services.AddSingleton(jwtSettings);
 
-        // Configura la autenticación con esquema JWT Bearer
         services.AddAuthentication(options =>
         {
             options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -78,74 +69,135 @@ public static class DependencyInjection
         })
         .AddJwtBearer(options =>
         {
-            options.RequireHttpsMetadata = false; // En desarrollo; habilitar en producción
+            options.RequireHttpsMetadata = false;
             options.SaveToken = true;
             options.TokenValidationParameters = new TokenValidationParameters
             {
-                // Valida la firma del token con la clave secreta
                 ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(
-                    Encoding.UTF8.GetBytes(jwtSettings.SecretKey)),
-
-                // Valida el emisor del token
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey)),
                 ValidateIssuer = true,
                 ValidIssuer = jwtSettings.Issuer,
-
-                // Valida la audiencia del token
                 ValidateAudience = true,
                 ValidAudience = jwtSettings.Audience,
-
-                // Valida que el token no haya expirado
                 ValidateLifetime = true,
-
-                // Tolerancia de tiempo para la expiración (reloj del servidor)
                 ClockSkew = TimeSpan.FromMinutes(1)
             };
         });
 
-        // Registra las políticas de autorización
-        services.AddAuthorizationBuilder();
+        var authBuilder = services.AddAuthorizationBuilder();
+        foreach (var perm in PermissionCodes.All)
+        {
+            authBuilder.AddPolicy(perm, policy => policy.RequireClaim("perm", perm));
+        }
 
-        // =====================================================================
-        // 3. CONFIGURACIÓN DE CLIENTES HTTP PARA APIS EXTERNAS
-        // =====================================================================
-
-        // Vincula la sección "ExternalApis" del appsettings al record de configuración
-        var externalApis = configuration
-            .GetSection("ExternalApis")
-            .Get<ExternalApiSettings>()
-            ?? throw new InvalidOperationException(
-                "La sección 'ExternalApis' no está configurada en el appsettings.");
-
-        // Registra el record como singleton
+        // 5. Clientes HTTP externos (D1 SSP, D2 Datos Abiertos MEF, OECE/SEACE)
+        var externalApis = configuration.GetSection("ExternalApis").Get<ExternalApiSettings>()
+            ?? new ExternalApiSettings
+            {
+                SeaceUrl = "https://contratacionesabiertas.oece.gob.pe/api/v1/",
+                SsiMefUrl = "https://api.datosabiertos.mef.gob.pe/",
+                SspMvcsUrl = "https://api.vivienda.gob.pe/ssp/v1/"
+            };
         services.AddSingleton(externalApis);
 
-        // Cliente HTTP tipado para el API de SEACE (contrataciones del Estado)
-        services.AddHttpClient("SeaceClient", client =>
+        services.AddHttpClient("SeaceClient", c =>
         {
-            client.BaseAddress = new Uri(externalApis.SeaceUrl);
-            client.DefaultRequestHeaders.Add("Accept", "application/json");
-            client.Timeout = TimeSpan.FromSeconds(30);
+            c.BaseAddress = new Uri(externalApis.SeaceUrl);
+            c.DefaultRequestHeaders.Add("Accept", "application/json");
+            c.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddHttpClient("MefDatosAbiertosClient", c =>
+        {
+            c.BaseAddress = new Uri(externalApis.MefDatosAbiertosUrl);
+            c.DefaultRequestHeaders.Add("Accept", "application/json");
+            c.Timeout = TimeSpan.FromSeconds(60);
+        });
+        services.AddHttpClient("SsiMefClient", c =>
+        {
+            c.BaseAddress = new Uri(externalApis.SsiMefUrl);
+            c.DefaultRequestHeaders.Add("Accept", "application/json");
+            c.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddHttpClient("InvierteSsiWsClient", c =>
+        {
+            c.BaseAddress = new Uri(externalApis.InvierteWsUrl);
+            c.DefaultRequestHeaders.Add("Accept", "application/json, text/javascript, */*; q=0.01");
+            c.DefaultRequestHeaders.Add("X-Requested-With", "XMLHttpRequest");
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
+            c.DefaultRequestHeaders.Referrer = new Uri("https://ofi5.mef.gob.pe/ssi/");
+            c.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddHttpClient("SspMvcsClient", c =>
+        {
+            c.BaseAddress = new Uri(externalApis.SspMvcsUrl);
+            c.DefaultRequestHeaders.Add("Accept", "application/json");
+            c.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddHttpClient("PortalGisMvcsClient", c =>
+        {
+            c.BaseAddress = new Uri(GisArcGisService.PortalGisMvcsBaseUrl);
+            c.DefaultRequestHeaders.Add("Accept", "application/json");
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) PNSR-SGPI-GIS/1.0");
+            c.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddHttpClient("GeoInvierteMefClient", c =>
+        {
+            c.BaseAddress = new Uri(GisArcGisService.GeoInvierteMefBaseUrl);
+            c.DefaultRequestHeaders.Add("Accept", "application/json");
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
+            c.DefaultRequestHeaders.Referrer = new Uri("https://ofi5.mef.gob.pe/ssi/");
+            c.Timeout = TimeSpan.FromSeconds(15);
         });
 
-        // Cliente HTTP tipado para el API de SSI del MEF (seguimiento de inversiones)
-        services.AddHttpClient("SsiMefClient", client =>
-        {
-            client.BaseAddress = new Uri(externalApis.SsiMefUrl);
-            client.DefaultRequestHeaders.Add("Accept", "application/json");
-            client.Timeout = TimeSpan.FromSeconds(30);
-        });
+        // 6. Puertos de integración y adaptadores (D1, D2, D7)
+        // Por defecto consume la cartera real activa de OGEI-MVCS ArcGIS REST (OgeiArcGisSspClient)
+        // y queda listo para conmutar a HttpSspClient cuando OTI habilite el API formal del SSP.
+        var sspProvider = externalApis.SspProvider;
+        if (sspProvider.Equals("HTTP_SSP", StringComparison.OrdinalIgnoreCase))
+            services.AddScoped<ISspClient, HttpSspClient>();
+        else
+            services.AddScoped<ISspClient, OgeiArcGisSspClient>();
 
-        // Cliente HTTP tipado para el API de SSP del MVCS (seguimiento de proyectos)
-        services.AddHttpClient("SspMvcsClient", client =>
-        {
-            client.BaseAddress = new Uri(externalApis.SspMvcsUrl);
-            client.DefaultRequestHeaders.Add("Accept", "application/json");
-            client.Timeout = TimeSpan.FromSeconds(30);
-        });
-
-        // Registra la implementación del servicio de integración externa
+        services.AddScoped<IMefPublicDataClient, MefPublicDataClient>();
+        services.AddScoped<IInviertePeClient, InviertePeClient>();
+        services.AddScoped<ISeaceClient, SeaceOcdsClient>();
         services.AddScoped<IExternalIntegrationService, ExternalIntegrationService>();
+        services.AddScoped<IGisService, GisArcGisService>();
+
+        var storageProvider = configuration["FileStorage:Provider"] ?? "LOCAL_DEV";
+        if (storageProvider.Equals("GOOGLE_DRIVE", StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IFileStorage, GoogleDriveFileStorage>();
+        else
+            services.AddSingleton<IFileStorage, LocalDevFileStorage>();
+
+        services.AddSingleton<IDocumentGenerator, DocumentGenerator>();
+
+        // 7. Servicios de aplicación respaldados por EF Core
+        services.AddScoped<IParameterCache, ParameterCacheService>();
+        services.AddScoped<IdentityAndAuthService>();
+        services.AddScoped<IIdentityProvider>(sp => sp.GetRequiredService<IdentityAndAuthService>());
+        services.AddScoped<IAuthService>(sp => sp.GetRequiredService<IdentityAndAuthService>());
+
+        services.AddScoped<CatalogoAndParametroService>();
+        services.AddScoped<ICatalogoQueryService>(sp => sp.GetRequiredService<CatalogoAndParametroService>());
+        services.AddScoped<IParametroService>(sp => sp.GetRequiredService<CatalogoAndParametroService>());
+
+        services.AddScoped<ProyectoAndSeguimientoService>();
+        services.AddScoped<IProyectoService>(sp => sp.GetRequiredService<ProyectoAndSeguimientoService>());
+        services.AddScoped<ISeguimientoService>(sp => sp.GetRequiredService<ProyectoAndSeguimientoService>());
+
+        services.AddScoped<IRiesgoService, RiesgoService>();
+        services.AddScoped<ICompromisoService, CompromisoService>();
+        services.AddScoped<IPriorizadoService, PriorizadoService>();
+
+        services.AddScoped<IAlertaService, AlertaService>();
+        services.AddScoped<IReporteService, ReporteService>();
+        services.AddScoped<IArchivoService, ArchivoService>();
+        services.AddScoped<ISincronizacionService, SincronizacionService>();
+        services.AddScoped<IAdminAuditoriaService, AdminAuditoriaService>();
+
+        // 8. Job periódico de alertas e integridad de archivos Drive
+        services.AddHostedService<SscpiMaintenanceBackgroundService>();
 
         return services;
     }
