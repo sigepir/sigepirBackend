@@ -57,14 +57,28 @@ public static class DevDatabaseBootstrap
                 }
             }
 
-            // 2. Poblar caché SSP + presupuesto MEF inicial con la cartera real activa del PNSR si aún está vacía
+            // 2. Si la caché SSP está vacía, disparar la sincronización inicial en segundo plano
+            //    sin bloquear el inicio del servidor HTTP ni /api/v1/auth/login.
             if (!await db.CacheSspProyectos.AnyAsync(ct))
             {
-                var sync = scope.ServiceProvider.GetRequiredService<ISincronizacionService>();
-                var lote = await sync.EjecutarSyncAsync("SSP", null, ct);
-                logger.LogInformation(
-                    "DevBootstrap: sincronización inicial de cartera real activa PNSR completada ({Applied} proyectos).",
-                    lote.RegistrosAplicados);
+                var scopeFactory = scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>();
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await using var bgScope = scopeFactory.CreateAsyncScope();
+                        var bgLogger = bgScope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DevDatabaseBootstrap");
+                        var sync = bgScope.ServiceProvider.GetRequiredService<ISincronizacionService>();
+                        var lote = await sync.EjecutarSyncAsync("SSP", null, CancellationToken.None);
+                        bgLogger.LogInformation(
+                            "DevBootstrap (background): sincronización inicial SSP completada ({Applied} proyectos).",
+                            lote.RegistrosAplicados);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(ex, "DevBootstrap (background): error en sincronización inicial SSP.");
+                    }
+                });
             }
         }
         catch (Exception ex)

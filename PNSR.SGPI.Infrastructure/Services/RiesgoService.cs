@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
 using PNSR.SGPI.Application.Security;
@@ -91,7 +91,7 @@ public sealed class RiesgoService(
             ?? throw new DomainRuleException("PROBABILIDAD_INVALIDA", $"Probabilidad '{request.P}' no encontrada.");
         var imp = await db.EscalasImpacto.FirstOrDefaultAsync(x => x.Etiqueta == request.I || x.Codigo == request.I, ct)
             ?? throw new DomainRuleException("IMPACTO_INVALIDO", $"Impacto '{request.I}' no encontrado.");
-        var umbral = await db.UmbralesRiesgo.Where(u => u.Activo && u.VigenteHasta == null).OrderByDescending(u => u.VigenteDesde).FirstAsync(ct);
+        var umbral = await db.UmbralesRiesgo.Where(u => u.Activo && u.FechaFinVigencia == null).OrderByDescending(u => u.FechaInicioVigencia).FirstAsync(ct);
 
         var score = riskScoringService.Evaluate(prob.ValorNumerico, imp.ValorNumerico, request.Mitigable, umbral);
         var accionesCount = request.Acc?.Count ?? 0;
@@ -182,7 +182,7 @@ public sealed class RiesgoService(
             ?? throw new DomainRuleException("PROBABILIDAD_INVALIDA", $"Probabilidad '{request.P}' no encontrada.");
         var imp = await db.EscalasImpacto.FirstOrDefaultAsync(x => x.Etiqueta == request.I || x.Codigo == request.I, ct)
             ?? throw new DomainRuleException("IMPACTO_INVALIDO", $"Impacto '{request.I}' no encontrado.");
-        var umbral = await db.UmbralesRiesgo.Where(u => u.Activo && u.VigenteHasta == null).OrderByDescending(u => u.VigenteDesde).FirstAsync(ct);
+        var umbral = await db.UmbralesRiesgo.Where(u => u.Activo && u.FechaFinVigencia == null).OrderByDescending(u => u.FechaInicioVigencia).FirstAsync(ct);
 
         var score = riskScoringService.Evaluate(prob.ValorNumerico, imp.ValorNumerico, request.Mitigable, umbral);
         var accionesCount = request.Acc?.Count ?? riesgo.PlanAcciones.Count(a => !a.Eliminado);

@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
@@ -25,11 +25,11 @@ public sealed class SincronizacionService(
     public async Task<IReadOnlyList<LoteCargaDto>> GetLotesAsync(CancellationToken ct = default)
         => await db.LotesCarga.AsNoTracking()
             .Include(l => l.Fuente).Include(l => l.EstadoLote)
-            .OrderByDescending(l => l.IniciadoEn)
+            .OrderByDescending(l => l.FechaInicio)
             .Take(50)
             .Select(l => new LoteCargaDto(
                 l.LoteCargaId, l.Fuente != null ? l.Fuente.Codigo : string.Empty,
-                l.TipoEjecucion, l.FechaCorte, l.IniciadoEn, l.FinalizadoEn,
+                l.TipoEjecucion, l.FechaCorte, l.FechaInicio, l.FechaFin,
                 l.EstadoLote != null ? l.EstadoLote.Codigo : string.Empty,
                 l.RegistrosLeidos, l.RegistrosAplicados, l.RegistrosError, l.Detalle))
             .ToListAsync(ct);
@@ -51,7 +51,7 @@ public sealed class SincronizacionService(
             FuenteId = fuente.FuenteId,
             TipoEjecucion = csvStream is not null ? "ARCHIVO" : "MANUAL",
             FechaCorte = fechaCorte,
-            IniciadoEn = now,
+            FechaInicio = now,
             EstadoLoteId = estEnProceso.EstadoLoteId,
             UsuarioId = currentUser.UsuarioId
         };
@@ -158,9 +158,9 @@ public sealed class SincronizacionService(
                     }
                     await db.SaveChangesAsync(ct);
 
-                    var cortoRaw = !string.IsNullOrWhiteSpace(item.NombreCorto) ? item.NombreCorto : nombreOficial;
-                    var nombreCorto = Trunc(cortoRaw, 80);
-                    var culminaAnio = ExternalServices.OgeiArcGisSspClient.DetermineCulminaAnioVigente(
+                    var cortoRaw = nombreOficial;
+                    var nombreCorto = Trunc(cortoRaw, 150);
+                    var culminaAnio = ExternalServices.Ssp.SspMonitoreoSspClient.DetermineCulminaAnioVigente(
                         item.EtapaCodigo, item.EstadoCodigo, item.AvanceFisicoReal, item.AvanceFisicoProg, item.FechaTerminoVigente, fechaCorte.Year);
 
                     var pg = await db.ProyectoGestiones.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Cui == item.Cui, ct);
@@ -338,13 +338,13 @@ public sealed class SincronizacionService(
             }
 
             lote.EstadoLoteId = estExitoso.EstadoLoteId;
-            lote.FinalizadoEn = timeProvider.GetUtcNow();
+            lote.FechaFin = timeProvider.GetUtcNow();
             lote.Detalle = $"Lote completado: {lote.RegistrosAplicados}/{lote.RegistrosLeidos} registros aplicados.";
         }
         catch (Exception ex)
         {
             lote.EstadoLoteId = estFallido.EstadoLoteId;
-            lote.FinalizadoEn = timeProvider.GetUtcNow();
+            lote.FechaFin = timeProvider.GetUtcNow();
             lote.RegistrosError++;
             lote.Detalle = ex.Message;
             db.ErroresCarga.Add(new ErrorCarga
@@ -357,7 +357,7 @@ public sealed class SincronizacionService(
 
         await db.SaveChangesAsync(ct);
         return new LoteCargaDto(
-            lote.LoteCargaId, cod, lote.TipoEjecucion, lote.FechaCorte, lote.IniciadoEn, lote.FinalizadoEn,
+            lote.LoteCargaId, cod, lote.TipoEjecucion, lote.FechaCorte, lote.FechaInicio, lote.FechaFin,
             lote.EstadoLoteId == estExitoso.EstadoLoteId ? "EXITOSO" : "FALLIDO",
             lote.RegistrosLeidos, lote.RegistrosAplicados, lote.RegistrosError, lote.Detalle);
     }

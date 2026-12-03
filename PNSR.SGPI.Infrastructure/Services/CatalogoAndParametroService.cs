@@ -109,12 +109,12 @@ public sealed class CatalogoAndParametroService(
             .ToListAsync(ct);
 
         var umbral = await db.UmbralesRiesgo.AsNoTracking()
-            .Where(x => x.Activo && x.VigenteHasta == null)
-            .OrderByDescending(x => x.VigenteDesde)
+            .Where(x => x.Activo && x.FechaFinVigencia == null)
+            .OrderByDescending(x => x.FechaInicioVigencia)
             .FirstOrDefaultAsync(ct)
-            ?? new UmbralRiesgo { UmbralRiesgoId = 1, Codigo = "OECE_VIGENTE", CorteBajaMax = 0.050m, CorteAltaMin = 0.180m, VigenteDesde = new DateOnly(2026, 1, 1) };
+            ?? new UmbralRiesgo { UmbralRiesgoId = 1, Codigo = "OECE_VIGENTE", CorteBajaMax = 0.050m, CorteAltaMin = 0.180m, FechaInicioVigencia = new DateOnly(2026, 1, 1) };
 
-        return new EscalasRiesgoDto(prob, imp, new UmbralRiesgoDto(umbral.UmbralRiesgoId, umbral.Codigo, umbral.CorteBajaMax, umbral.CorteAltaMin, umbral.VigenteDesde));
+        return new EscalasRiesgoDto(prob, imp, new UmbralRiesgoDto(umbral.UmbralRiesgoId, umbral.Codigo, umbral.CorteBajaMax, umbral.CorteAltaMin, umbral.FechaInicioVigencia));
     }
 
     public async Task<IReadOnlyList<TipoAlertaDto>> GetTiposAlertaAsync(CancellationToken ct = default)
@@ -231,7 +231,7 @@ public sealed class CatalogoAndParametroService(
             if (request.CorteBajaMax.Value <= 0 || request.CorteBajaMax.Value >= request.CorteAltaMin.Value || request.CorteAltaMin.Value > 1)
                 throw new DomainRuleException("UMBRAL_RIESGO_INVALIDO", "Debe cumplirse 0 < CorteBajaMax < CorteAltaMin <= 1.");
 
-            var vigente = await db.UmbralesRiesgo.Where(u => u.Activo && u.VigenteHasta == null).FirstOrDefaultAsync(ct);
+            var vigente = await db.UmbralesRiesgo.Where(u => u.Activo && u.FechaFinVigencia == null).FirstOrDefaultAsync(ct);
             if (vigente is not null)
             {
                 vigente.CorteBajaMax = request.CorteBajaMax.Value;
@@ -244,7 +244,7 @@ public sealed class CatalogoAndParametroService(
                     Codigo = $"UMBRAL_{today:yyyyMMdd}",
                     CorteBajaMax = request.CorteBajaMax.Value,
                     CorteAltaMin = request.CorteAltaMin.Value,
-                    VigenteDesde = today
+                    FechaInicioVigencia = today
                 });
             }
         }
@@ -341,7 +341,7 @@ public sealed class CatalogoAndParametroService(
         var imps = await db.EscalasImpacto.ToListAsync(ct);
         foreach (var i in imps) i.ValorNumerico = i.ValorOeceBase;
 
-        var umbral = await db.UmbralesRiesgo.Where(u => u.Activo && u.VigenteHasta == null).FirstOrDefaultAsync(ct);
+        var umbral = await db.UmbralesRiesgo.Where(u => u.Activo && u.FechaFinVigencia == null).FirstOrDefaultAsync(ct);
         if (umbral is not null)
         {
             umbral.CorteBajaMax = 0.050m;

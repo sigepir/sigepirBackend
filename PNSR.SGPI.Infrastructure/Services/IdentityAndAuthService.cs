@@ -74,7 +74,7 @@ public sealed class IdentityAndAuthService(
             throw new UnauthorizedAccessException("Credenciales inválidas.");
         }
 
-        user.UltimoAccesoEn = now;
+        user.FechaUltimoAcceso = now;
         var response = await IssueTokensAsync(user, "LOGIN_OK", ct);
         return response;
     }
@@ -88,12 +88,12 @@ public sealed class IdentityAndAuthService(
         var now = timeProvider.GetUtcNow();
 
         var sesion = await db.Sesiones
-            .FirstOrDefaultAsync(s => s.TokenHash == hash && s.RevocadoEn == null && s.ExpiraEn > now, ct);
+            .FirstOrDefaultAsync(s => s.TokenHash == hash && s.FechaRevocacion == null && s.FechaExpiracion > now, ct);
 
         if (sesion is null)
             throw new UnauthorizedAccessException("Refresh token inválido o expirado.");
 
-        sesion.RevocadoEn = now;
+        sesion.FechaRevocacion = now;
         sesion.MotivoRevocacion = "ROTATED";
 
         var user = await db.Usuarios
@@ -116,12 +116,12 @@ public sealed class IdentityAndAuthService(
     {
         var now = timeProvider.GetUtcNow();
         var activeSessions = await db.Sesiones
-            .Where(s => s.UsuarioId == usuarioId && s.RevocadoEn == null)
+            .Where(s => s.UsuarioId == usuarioId && s.FechaRevocacion == null)
             .ToListAsync(ct);
 
         foreach (var s in activeSessions)
         {
-            s.RevocadoEn = now;
+            s.FechaRevocacion = now;
             s.MotivoRevocacion = motivo ?? "REVOKED";
         }
 
@@ -144,6 +144,7 @@ public sealed class IdentityAndAuthService(
         var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException("No autenticado.");
         var user = await db.Usuarios
             .AsNoTracking()
+            .AsSplitQuery()
             .Include(u => u.UnidadOrganica)
             .Include(u => u.UsuarioRoles).ThenInclude(ur => ur.Rol!).ThenInclude(r => r.RolPermisos).ThenInclude(rp => rp.Permiso)
             .Include(u => u.UsuarioUnidades).ThenInclude(uu => uu.UnidadOrganica)
@@ -237,8 +238,8 @@ public sealed class IdentityAndAuthService(
             TokenHash = VerificationCodeGenerator.ComputeSha256Hex(refreshToken),
             IpOrigen = currentUser.IpOrigen,
             AgenteNavegador = currentUser.AgenteNavegador,
-            EmitidoEn = now,
-            ExpiraEn = now.AddDays(7),
+            FechaEmision = now,
+            FechaExpiracion = now.AddDays(7),
             FechaCreacion = now
         });
 

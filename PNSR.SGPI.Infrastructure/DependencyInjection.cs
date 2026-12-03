@@ -11,6 +11,7 @@ using PNSR.SGPI.Application.Validators;
 using PNSR.SGPI.Domain.Services;
 using PNSR.SGPI.Infrastructure.Configuration;
 using PNSR.SGPI.Infrastructure.ExternalServices;
+using PNSR.SGPI.Infrastructure.ExternalServices.Ssp;
 using PNSR.SGPI.Infrastructure.Persistence;
 using PNSR.SGPI.Infrastructure.Persistence.Interceptors;
 using PNSR.SGPI.Infrastructure.Services;
@@ -112,12 +113,6 @@ public static class DependencyInjection
             c.DefaultRequestHeaders.Add("Accept", "application/json");
             c.Timeout = TimeSpan.FromSeconds(60);
         });
-        services.AddHttpClient("SsiMefClient", c =>
-        {
-            c.BaseAddress = new Uri(externalApis.SsiMefUrl);
-            c.DefaultRequestHeaders.Add("Accept", "application/json");
-            c.Timeout = TimeSpan.FromSeconds(30);
-        });
         services.AddHttpClient("InvierteSsiWsClient", c =>
         {
             c.BaseAddress = new Uri(externalApis.InvierteWsUrl);
@@ -140,28 +135,13 @@ public static class DependencyInjection
             c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) PNSR-SGPI-GIS/1.0");
             c.Timeout = TimeSpan.FromSeconds(15);
         });
-        services.AddHttpClient("GeoInvierteMefClient", c =>
-        {
-            c.BaseAddress = new Uri(GisArcGisService.GeoInvierteMefBaseUrl);
-            c.DefaultRequestHeaders.Add("Accept", "application/json");
-            c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
-            c.DefaultRequestHeaders.Referrer = new Uri("https://ofi5.mef.gob.pe/ssi/");
-            c.Timeout = TimeSpan.FromSeconds(15);
-        });
 
-        // 6. Puertos de integración y adaptadores (D1, D2, D7)
-        // Por defecto consume la cartera real activa de OGEI-MVCS ArcGIS REST (OgeiArcGisSspClient)
-        // y queda listo para conmutar a HttpSspClient cuando OTI habilite el API formal del SSP.
-        var sspProvider = externalApis.SspProvider;
-        if (sspProvider.Equals("HTTP_SSP", StringComparison.OrdinalIgnoreCase))
-            services.AddScoped<ISspClient, HttpSspClient>();
-        else
-            services.AddScoped<ISspClient, OgeiArcGisSspClient>();
+        // 6. Puertos de integración y adaptadores (SSP-MVCS como única fuente oficial de ISspClient)
+        services.AddScoped<ISspClient, SspMonitoreoSspClient>();
 
         services.AddScoped<IMefPublicDataClient, MefPublicDataClient>();
         services.AddScoped<IInviertePeClient, InviertePeClient>();
         services.AddScoped<ISeaceClient, SeaceOcdsClient>();
-        services.AddScoped<IExternalIntegrationService, ExternalIntegrationService>();
         services.AddScoped<IGisService, GisArcGisService>();
 
         var storageProvider = configuration["FileStorage:Provider"] ?? "LOCAL_DEV";
@@ -196,8 +176,50 @@ public static class DependencyInjection
         services.AddScoped<ISincronizacionService, SincronizacionService>();
         services.AddScoped<IAdminAuditoriaService, AdminAuditoriaService>();
 
-        // 8. Job periódico de alertas e integridad de archivos Drive
+        // 8. Integración oficial API Monitoreo SSP-MVCS (tipos 1..10, token thread-safe y sincronización paginada)
+        services.AddSspMonitoreoIntegration(configuration);
+
+        // 9. Job periódico de alertas e integridad de archivos Drive
         services.AddHostedService<SscpiMaintenanceBackgroundService>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registra <see cref="SspOptions"/> (vía IOptions), el proveedor thread-safe de JWT
+    /// (<see cref="ISspTokenProvider"/>), el Typed HttpClient <see cref="ISspMonitoreoClient"/>
+    /// y el servicio de sincronización paginada <see cref="ISspSincronizacionService"/>.
+    /// </summary>
+    public static IServiceCollection AddSspMonitoreoIntegration(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.Configure<SspOptions>(configuration.GetSection(SspOptions.SectionName));
+
+        var sspOptions = configuration.GetSection(SspOptions.SectionName).Get<SspOptions>() ?? new SspOptions();
+        var normalizedBaseUrl = sspOptions.BaseUrl.TrimEnd('/') + "/";
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(sspOptions.TimeoutSeconds, 5, 180));
+
+        // Cliente HTTP dedicado para POST /api/v1/auth/login (evita recursión con el cliente autenticado)
+        services.AddHttpClient(SspTokenProvider.AuthHttpClientName, client =>
+        {
+            client.BaseAddress = new Uri(normalizedBaseUrl);
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.Timeout = timeout;
+        });
+
+        // Singleton: comparte la caché del JWT y el SemaphoreSlim entre todos los requests concurrentes
+        services.AddSingleton<ISspTokenProvider, SspTokenProvider>();
+
+        // Typed HttpClient para GET /api/v1/pnsr/monitoreo (tipos 1 al 10)
+        services.AddHttpClient<ISspMonitoreoClient, SspMonitoreoHttpClient>(client =>
+        {
+            client.BaseAddress = new Uri(normalizedBaseUrl);
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.Timeout = timeout;
+        });
+
+        services.AddScoped<ISspSincronizacionService, SspSincronizacionService>();
 
         return services;
     }

@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
 using PNSR.SGPI.Application.Security;
@@ -29,7 +29,7 @@ public sealed class PriorizadoService(
                 p.ProyectoGestion != null && p.ProyectoGestion.UnidadOrganica != null ? p.ProyectoGestion.UnidadOrganica.Codigo : string.Empty,
                 p.TipoPriorizacion,
                 p.MetaPriorizada != null ? p.MetaPriorizada.Descripcion : string.Empty,
-                p.FechaMeta, p.Sustento, p.VigenteDesde, p.VersionRegistro))
+                p.FechaMeta, p.Sustento, p.FechaInicioVigencia, p.VersionRegistro))
             .ToListAsync(ct);
 
         var historial = await db.PriorizacionHistoriales.AsNoTracking()
@@ -113,7 +113,7 @@ public sealed class PriorizadoService(
                     FechaMeta = request.Fm!.Value,
                     Sustento = request.Sust!.Trim(),
                     ArchivoId = request.ArchivoSustentoId,
-                    VigenteDesde = fechaCorte,
+                    FechaInicioVigencia = fechaCorte,
                     UsuarioId = userId
                 });
 

@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
@@ -72,7 +72,7 @@ public sealed class AlertaService(
         var fallbackAnt = await parameterCache.GetIntAsync("alerta.anticipacion_fallback_dias", 15, ct);
 
         var umbral = await db.UmbralesRiesgo.AsNoTracking()
-            .Where(u => u.Activo && u.VigenteHasta == null).OrderByDescending(u => u.VigenteDesde).FirstAsync(ct);
+            .Where(u => u.Activo && u.FechaFinVigencia == null).OrderByDescending(u => u.FechaInicioVigencia).FirstAsync(ct);
 
         var ants = await db.AnticipacionesAlerta.AsNoTracking().Where(a => a.Activo).ToListAsync(ct);
         var antUo = ants.Where(a => a.UnidadOrganicaId.HasValue)
@@ -149,7 +149,7 @@ public sealed class AlertaService(
         foreach (var ex in existingAll.Where(a => a.Vigente && !activeKeys.Contains(a.ClaveDeduplicacion)))
         {
             ex.Vigente = false;
-            ex.ResueltaEn = now;
+            ex.FechaResolucion = now;
         }
 
         foreach (var ev in evaluated)
@@ -163,7 +163,7 @@ public sealed class AlertaService(
                 ex.FechaReferencia = ev.FechaReferencia;
                 ex.FechaCorte = ev.FechaCorte;
                 ex.Vigente = true;
-                ex.ResueltaEn = null;
+                ex.FechaResolucion = null;
             }
             else
             {

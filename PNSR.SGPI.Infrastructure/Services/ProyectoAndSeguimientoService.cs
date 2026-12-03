@@ -13,7 +13,6 @@ public sealed class ProyectoAndSeguimientoService(
     ICurrentUserService currentUser,
     IParameterCache parameterCache,
     ISspClient sspClient,
-    IGisService gisService,
     ProjectProjectionService projectionService,
     RiskScoringService riskScoringService,
     ProgressReconciliationService reconciliationService,
@@ -119,7 +118,7 @@ public sealed class ProyectoAndSeguimientoService(
                 || p.NombreOficial.ToLowerInvariant().Contains(qLower))
             .Take(6))
         {
-            results.Add(new BusquedaGlobalItemDto("proj", p.Cui, p.Cui, p.NombreCorto, $"{p.UnidadOrganicaSigla} · {p.EtapaProyectoDescripcion}"));
+            results.Add(new BusquedaGlobalItemDto("proj", p.Cui, p.Cui, p.NombreOficial, $"{p.UnidadOrganicaSigla} · {p.EtapaProyectoDescripcion}"));
         }
 
         var riesgos = await db.Riesgos.AsNoTracking()
@@ -150,16 +149,14 @@ public sealed class ProyectoAndSeguimientoService(
     public async Task<PagedResult<ProyectoResumenDto>> GetProyectosAsync(ProyectoFilterQuery filter, CancellationToken ct = default)
     {
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
-        var proyectos = await QueryScopedProjectsAsync(ct);
 
-        // Si la base aún no tiene proyectos cargados, consultar al adaptador ISspClient (OGEI-MVCS)
-        if (proyectos.Count == 0)
+        // Consultar directamente la API oficial del SSP (OGEI-MVCS) como fuente primaria de proyectos
+        if (await TryBuildPortfolioFromSspAdapterAsync(filter, fechaCorte, ct) is { TotalCount: > 0 } externalPortfolio)
         {
-            if (await TryBuildPortfolioFromSspAdapterAsync(filter, fechaCorte, ct) is { TotalCount: > 0 } externalPortfolio)
-            {
-                return externalPortfolio;
-            }
+            return externalPortfolio;
         }
+
+        var proyectos = await QueryScopedProjectsAsync(ct);
 
         if (!string.IsNullOrWhiteSpace(filter.Q))
         {
@@ -232,13 +229,9 @@ public sealed class ProyectoAndSeguimientoService(
                 g => (IReadOnlyList<CurvaSPuntoDto>)g.Select(c => new CurvaSPuntoDto(c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct)).ToList(),
                 StringComparer.OrdinalIgnoreCase);
 
-        // Cruzar coordenadas oficiales desde caché OGEI-MVCS
-        var arcGisCoords = (await gisService.FetchCarteraArcGisMvcsAsync(maxRecords: 1000, forceRefresh: false, ct))
-            .ToDictionary(g => g.Cui, g => (g.Lat, g.Lng), StringComparer.OrdinalIgnoreCase);
-
         var umbral = await db.UmbralesRiesgo.AsNoTracking()
-            .Where(u => u.Activo && u.VigenteHasta == null)
-            .OrderByDescending(u => u.VigenteDesde)
+            .Where(u => u.Activo && u.FechaFinVigencia == null)
+            .OrderByDescending(u => u.FechaInicioVigencia)
             .FirstOrDefaultAsync(ct)
             ?? new Domain.Entities.Cfg.UmbralRiesgo { UmbralRiesgoId = 1, CorteBajaMax = 0.050m, CorteAltaMin = 0.180m };
 
@@ -269,9 +262,7 @@ public sealed class ProyectoAndSeguimientoService(
 
             var nivel = riskScoringService.EvaluateProjectRiskLevel(pRisks, umbral);
 
-            var (lat, lng) = arcGisCoords.TryGetValue(p.Cui, out var coord) && coord.Lat != 0
-                ? coord
-                : ResolveDepartmentFallbackCoord(p.Cui, p.Departamento);
+            var (lat, lng) = ResolveDepartmentFallbackCoord(p.Cui, p.Departamento);
 
             var pim = p.Pim ?? 0m;
             var dev = p.Devengado ?? 0m;
@@ -281,28 +272,11 @@ public sealed class ProyectoAndSeguimientoService(
             var modFront = NormalizeModalidadFront(p.ModalidadEjecucionCodigo, p.ModalidadEjecucionDescripcion);
             var estFront = NormalizeEstadoFront(p.EstadoProyectoCodigo, p.EstadoProyectoDescripcion);
 
-            var curvaList = curvasByCui.GetValueOrDefault(p.Cui);
-            if ((curvaList is null || curvaList.Count == 0) && p.AvanceFisicoReal.HasValue && p.AvanceFisicoProg.HasValue)
-            {
-                curvaList = ExternalServices.OgeiArcGisSspClient.BuildSyntheticCurvaS(
-                    p.AvanceFisicoReal, p.AvanceFisicoProg, p.EstadoProyectoCodigo, dev, p.CostoInversion, fechaCorte)
-                    .Select(c => new CurvaSPuntoDto(c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct))
-                    .ToList();
-            }
-
-            var hitosList = hitosByPry.GetValueOrDefault(p.ProyectoGestionId);
-            if (hitosList is null || hitosList.Count == 0)
-            {
-                hitosList = ExternalServices.OgeiArcGisSspClient.BuildSyntheticHitos(
-                    p.Cui, p.EtapaProyectoCodigo, p.ModalidadEjecucionCodigo, p.EstadoProyectoCodigo,
-                    p.AvanceFisicoReal, p.AvanceFisicoProg, fechaCorte, p.FechaTerminoVigente ?? fechaCorte.AddDays(45),
-                    Math.Abs(p.Cui.GetHashCode(StringComparison.Ordinal)))
-                    .Select((h, idx) => new HitoDto(idx + 1, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, 1))
-                    .ToList();
-            }
+            var curvaList = curvasByCui.GetValueOrDefault(p.Cui) ?? [];
+            var hitosList = hitosByPry.GetValueOrDefault(p.ProyectoGestionId) ?? [];
 
             return new ProyectoResumenDto(
-                p.Cui, p.NombreCorto, p.NombreOficial, p.UnidadOrganicaCodigo, p.TipoCartera,
+                p.Cui, p.NombreOficial, p.NombreOficial, p.UnidadOrganicaCodigo, p.TipoCartera,
                 etapaFront, modFront, estFront,
                 FormatDepartmentTitle(p.Departamento), FormatDepartmentTitle(p.Provincia), FormatDepartmentTitle(p.Distrito),
                 pim, dev, p.AvanceFisicoReal, p.AvanceFisicoProg,
@@ -347,7 +321,7 @@ public sealed class ProyectoAndSeguimientoService(
 
         var total = mapped.Count;
         var page = Math.Max(1, filter.Page);
-        var pageSize = Math.Clamp(filter.PageSize, 1, 1000);
+        var pageSize = Math.Clamp(filter.PageSize, 1, 5000);
         var slice = mapped.Skip((page - 1) * pageSize).Take(pageSize).ToList();
 
         return new PagedResult<ProyectoResumenDto>(slice, page, pageSize, total, facets);
@@ -413,40 +387,11 @@ public sealed class ProyectoAndSeguimientoService(
             .Select(c => new CurvaSPuntoDto(c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct))
             .ToListAsync(ct);
 
-        if (curvaS.Count == 0 && pg.CacheSsp?.AvanceFisicoReal != null && pg.CacheSsp?.AvanceFisicoProg != null)
-        {
-            curvaS = ExternalServices.OgeiArcGisSspClient.BuildSyntheticCurvaS(
-                pg.CacheSsp.AvanceFisicoReal,
-                pg.CacheSsp.AvanceFisicoProg,
-                pg.CacheSsp.EstadoProyecto?.Codigo ?? "EN_EJECUCION",
-                presRow?.Devengado ?? 0m,
-                pg.CacheSsp.CostoInversion,
-                fechaCorte)
-                .Select(c => new CurvaSPuntoDto(c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct))
-                .ToList();
-        }
-
         var hitos = await db.Hitos.AsNoTracking()
             .Where(h => h.ProyectoGestionId == pg.ProyectoGestionId)
             .OrderBy(h => h.FechaProgramada)
             .Select(h => new HitoDto(h.HitoId, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, h.VersionRegistro))
             .ToListAsync(ct);
-
-        if (hitos.Count == 0)
-        {
-            hitos = ExternalServices.OgeiArcGisSspClient.BuildSyntheticHitos(
-                cui,
-                pg.CacheSsp?.EtapaProyecto?.Codigo ?? "EJECUCION_OBRA",
-                pg.CacheSsp?.ModalidadEjecucion?.Codigo ?? "CONTRATA",
-                pg.CacheSsp?.EstadoProyecto?.Codigo ?? "EN_EJECUCION",
-                pg.CacheSsp?.AvanceFisicoReal,
-                pg.CacheSsp?.AvanceFisicoProg,
-                fechaCorte,
-                pg.CacheSsp?.FechaTerminoVigente ?? fechaCorte.AddDays(45),
-                Math.Abs(cui.GetHashCode(StringComparison.Ordinal)))
-                .Select((h, idx) => new HitoDto(idx + 1, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, 1))
-                .ToList();
-        }
 
         var riesgosEntities = await db.Riesgos.AsNoTracking()
             .Include(r => r.EscalaProbabilidad)
@@ -602,7 +547,7 @@ public sealed class ProyectoAndSeguimientoService(
         contraste.EstadoConciliacionId = nuevoEstado.EstadoConciliacionId;
         contraste.ComentarioConciliacion = request.Comentario.Trim();
         contraste.UsuarioIdConciliador = currentUser.UsuarioId;
-        contraste.ConciliadoEn = timeProvider.GetUtcNow();
+        contraste.FechaConciliacion = timeProvider.GetUtcNow();
 
         // Resolver alerta A18 asociada
         var alertasA18 = await db.Alertas
@@ -611,7 +556,7 @@ public sealed class ProyectoAndSeguimientoService(
         foreach (var al in alertasA18)
         {
             al.Vigente = false;
-            al.ResueltaEn = timeProvider.GetUtcNow();
+            al.FechaResolucion = timeProvider.GetUtcNow();
         }
 
         await db.SaveChangesAsync(ct);
@@ -833,7 +778,7 @@ public sealed class ProyectoAndSeguimientoService(
         foreach (var al in a08s)
         {
             al.Vigente = false;
-            al.ResueltaEn = timeProvider.GetUtcNow();
+            al.FechaResolucion = timeProvider.GetUtcNow();
         }
 
         await db.SaveChangesAsync(ct);
@@ -936,7 +881,7 @@ public sealed class ProyectoAndSeguimientoService(
 
             var total = mapped.Count;
             var page = Math.Max(1, filter.Page);
-            var pageSize = Math.Clamp(filter.PageSize, 1, 1000);
+            var pageSize = Math.Clamp(filter.PageSize, 1, 5000);
             var slice = mapped.Skip((page - 1) * pageSize).Take(pageSize).ToList();
 
             return new PagedResult<ProyectoResumenDto>(slice, page, pageSize, total, facets);
@@ -1005,7 +950,7 @@ public sealed class ProyectoAndSeguimientoService(
             .Select(c => new CurvaSPuntoDto(c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct))
             .ToList();
 
-        var culmina = ExternalServices.OgeiArcGisSspClient.DetermineCulminaAnioVigente(
+        var culmina = ExternalServices.Ssp.SspMonitoreoSspClient.DetermineCulminaAnioVigente(
             item.EtapaCodigo, item.EstadoCodigo, item.AvanceFisicoReal, item.AvanceFisicoProg, item.FechaTerminoVigente, fechaCorte.Year);
 
         return new ProyectoResumenDto(

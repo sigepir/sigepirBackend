@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
@@ -59,7 +59,7 @@ public sealed class ArchivoService(
             TipoEvidenciaId = tipoEv.TipoEvidenciaId,
             EstadoEscaneo = "LIMPIO",
             EstadoVerificacion = "OK",
-            VerificadoEn = timeProvider.GetUtcNow(),
+            FechaVerificacion = timeProvider.GetUtcNow(),
             UsuarioId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException()
         };
 
@@ -90,7 +90,7 @@ public sealed class ArchivoService(
         {
             var res = await fileStorage.VerifyIntegrityAsync(f.DriveFileId, f.HashSha256, ct);
             f.EstadoVerificacion = res.EstadoVerificacion;
-            f.VerificadoEn = timeProvider.GetUtcNow();
+            f.FechaVerificacion = timeProvider.GetUtcNow();
             checkedCount++;
         }
         await db.SaveChangesAsync(ct);

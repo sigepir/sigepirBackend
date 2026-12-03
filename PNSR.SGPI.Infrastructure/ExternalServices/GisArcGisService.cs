@@ -20,8 +20,8 @@ namespace PNSR.SGPI.Infrastructure.ExternalServices;
 ///    y ejecución presupuestal SIAF desde los servicios ArcGIS REST de OGEI-MVCS (portalgis.vivienda.gob.pe):
 ///    - OGEI/Mapa_Inversiones_MEF/MapServer/0 (388 proyectos activos del PNSR con PIA, PIM, Cert, Comp, Dev, Girado y Coordenadas)
 ///    - OGEI/Mapa_Proyectos_PIP_MVCS/MapServer/0 (Maestro de 6,489 proyectos del PNSR con Ubigeo CCPP, modalidad y beneficiarios)
-/// 3) Fallback a GeoInvierte MEF (ws.mineco.gob.pe) y centroides departamentales/provinciales cuando un proyecto
-///    en estudio o recién creado aún no tiene punto GPS en OGEI.
+/// 3) Respaldo en centroides departamentales cuando un proyecto en estudio o recién creado
+///    aún no tiene coordenadas registradas.
 /// </summary>
 public sealed class GisArcGisService(
     ApplicationDbContext db,
@@ -33,11 +33,9 @@ public sealed class GisArcGisService(
     ILogger<GisArcGisService> logger) : IGisService
 {
     public const string PortalGisMvcsBaseUrl = "https://portalgis.vivienda.gob.pe/servergis/rest/services/";
-    public const string GeoInvierteMefBaseUrl = "https://ws.mineco.gob.pe/server/rest/services/";
 
     private const string MapaInversionesMefLayerPath = "OGEI/Mapa_Inversiones_MEF/MapServer/0/query";
     private const string MapaProyectosPipMvcsLayerPath = "OGEI/Mapa_Proyectos_PIP_MVCS/MapServer/0/query";
-    private const string GeoInvierteLayerPath = "cartografia_pip_georef_edicion_lectura/MapServer/0/query";
 
     private const string CacheKeyArcGisCartera = "gis:arcgis:mvcs:pnsr:cartera";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(4);
@@ -297,23 +295,6 @@ public sealed class GisArcGisService(
                 CamposPrincipales:
                 [
                     "codigo_unico", "nom_ccpp", "estado", "sub_estado", "tipo_saldos", "estado_saldos", "coordx", "coordy"
-                ]),
-            new(
-                Id: "mef-geoinvierte-cartografia",
-                Titulo: "GeoInvierte MEF — Cartografía de Inversiones Públicas (Respaldo por CUI)",
-                Entidad: "MEF - DGPMI (GeoInvierte)",
-                ServiceUrl: $"{GeoInvierteMefBaseUrl}cartografia_pip_georef_edicion_lectura/MapServer",
-                LayerId: 0,
-                QueryUrlJson: $"{GeoInvierteMefBaseUrl}{GeoInvierteLayerPath}?where=COD_UNICO%3D2303142&outFields=*&returnGeometry=true&outSR=4326&f=json",
-                QueryUrlGeoJson: $"{GeoInvierteMefBaseUrl}{GeoInvierteLayerPath}?where=COD_UNICO%3D2303142&outFields=*&returnGeometry=true&outSR=4326&f=geojson",
-                FiltroWherePnsr: "COD_UNICO={CUI}",
-                CampoLlaveCui: "COD_UNICO",
-                ProyeccionWkid: "EPSG:4326",
-                Descripcion: "Servicio oficial del Banco de Inversiones del MEF para consulta puntual de coordenadas (X, Y) y Ubigeo (IDDPTO, IDPROV, IDDIST) cuando un proyecto aún no figura en el servidor de OGEI-MVCS.",
-                CamposPrincipales:
-                [
-                    "COD_UNICO", "CODIGO_PRO", "NOMBRE_PRO", "IDDPTO", "IDPROV", "IDDIST",
-                    "DEPARTAMEN", "PROVINCIA", "DISTRITO", "NOMBRE_LOC", "X", "Y", "MONTO", "DEVENGUE", "PIM_ANUAL", "DEV_ANUAL"
                 ])
         };
 
@@ -328,7 +309,6 @@ public sealed class GisArcGisService(
 
         return new GisCapasCatalogoResponse(
             ServidorArcGisMvcsBaseUrl: PortalGisMvcsBaseUrl,
-            ServidorArcGisMefBaseUrl: GeoInvierteMefBaseUrl,
             CapasOficiales: capas,
             SimbologiaSemaforoRiesgos: simbologia);
     }
@@ -356,8 +336,8 @@ public sealed class GisArcGisService(
             var ids = proyectos.Select(p => p.ProyectoGestionId).ToHashSet();
 
             var umbral = await db.UmbralesRiesgo.AsNoTracking()
-                .Where(u => u.Activo && u.VigenteHasta == null)
-                .OrderByDescending(u => u.VigenteDesde)
+                .Where(u => u.Activo && u.FechaFinVigencia == null)
+                .OrderByDescending(u => u.FechaInicioVigencia)
                 .FirstOrDefaultAsync(ct)
                 ?? new Domain.Entities.Cfg.UmbralRiesgo { UmbralRiesgoId = 1, CorteBajaMax = 0.050m, CorteAltaMin = 0.180m };
 
@@ -594,22 +574,6 @@ public sealed class GisArcGisService(
                 }
             }
 
-            if (pt is not null && pt.Lat != 0 && pt.Lng != 0)
-                return pt;
-
-            // 3. Fallback a GeoInvierte MEF (ws.mineco.gob.pe) si no estaba en OGEI-MVCS
-            var mefClient = httpClientFactory.CreateClient("GeoInvierteMefClient");
-            var geoUrl = $"{GeoInvierteLayerPath}?where={Uri.EscapeDataString($"COD_UNICO={cui}")}&outFields=*&returnGeometry=false&f=json";
-            using var geoDoc = await mefClient.GetFromJsonAsync<JsonDocument>(geoUrl, ct);
-
-            if (geoDoc is not null
-                && geoDoc.RootElement.TryGetProperty("features", out var geoFeatures)
-                && geoFeatures.ValueKind == JsonValueKind.Array
-                && geoFeatures.GetArrayLength() > 0)
-            {
-                return ParseGeoInvierteFeature(geoFeatures[0]);
-            }
-
             return pt;
         }
         catch (Exception ex)
@@ -803,77 +767,6 @@ public sealed class GisArcGisService(
             UrlSspDashboard: null,
             UrlSspAyudaMemoriaPdf: null,
             FechaActualizacionArcGis: fechaAct);
-    }
-
-    private static GisProyectoRiesgoPointDto? ParseGeoInvierteFeature(JsonElement feat)
-    {
-        if (!feat.TryGetProperty("attributes", out var attr)) return null;
-
-        var cui = ReadString(attr, "COD_UNICO");
-        if (string.IsNullOrWhiteSpace(cui) || !Cui.TryCreate(cui, out _)) return null;
-
-        var lat = ReadDouble(attr, "Y");
-        var lng = ReadDouble(attr, "X");
-        var dep = ReadString(attr, "DEPARTAMEN") ?? string.Empty;
-        var prov = ReadString(attr, "PROVINCIA") ?? string.Empty;
-        var dist = ReadString(attr, "DISTRITO") ?? string.Empty;
-        var loc = ReadString(attr, "NOMBRE_LOC");
-        var pim = ReadDecimal(attr, "PIM_ANUAL");
-        var dev = ReadDecimal(attr, "DEV_ANUAL");
-        var costo = ReadDecimal(attr, "MONTO");
-        var ejecPct = pim > 0m ? Math.Round((dev / pim) * 100m, 2) : 0m;
-        var zona = IsAmazoniaDepartment(dep) ? "SELVA" : "SIERRA";
-        var uo = InferUnidadOperativa(dep);
-
-        return new GisProyectoRiesgoPointDto(
-            Cui: cui,
-            CodigoSnip: ReadString(attr, "CODIGO_PRO"),
-            IdProyectoSsp: null,
-            Corto: !string.IsNullOrWhiteSpace(loc) ? ToTitleCaseShort(loc) : ToTitleCaseShort(dist),
-            Nombre: ReadString(attr, "NOMBRE_PRO") ?? $"Proyecto {cui}",
-            Uo: uo,
-            UoLabel: FormatUoLabel(uo, uo),
-            Etapa: "Ejecución de obra",
-            Modalidad: "Contrata",
-            Estado: ReadString(attr, "DDV_ESTADO") ?? "ACTIVO",
-            SubEstadoArcGis: ReadString(attr, "ESTADO_SIT"),
-            Ubigeo: ReadString(attr, "IDDIST"),
-            UbigeoCentroPoblado: ReadString(attr, "ID_CCPP"),
-            CentroPoblado: loc,
-            Dep: dep,
-            Prov: prov,
-            Dist: dist,
-            Zona: zona,
-            Lat: lat,
-            Lng: lng,
-            FuenteCoordenada: "ARCGIS_GEOINVIERTE_MEF",
-            RiskLevel: null,
-            SeveridadSemaforo: "SIN_RIESGO",
-            ColorHex: "#7F8FA6",
-            MaxPuntajeRiesgo: 0m,
-            ActiveRiskCount: 0,
-            CriticalRiskCount: 0,
-            HighRiskCount: 0,
-            AlertasCriticasCount: 0,
-            Pia: 0m,
-            Pim: pim,
-            Certificado: 0m,
-            ComprometidoAnual: 0m,
-            Devengado: dev,
-            Girado: dev,
-            EjecucionFinancieraPct: ejecPct,
-            CostoInversionActualizado: costo,
-            AvanceFisicoPct: ReadDecimal(attr, "avance"),
-            AvanceProgramadoPct: null,
-            CulminaAnioVigente: "Duda",
-            Priorizado: string.Empty,
-            Beneficiarios: null,
-            ConexionesAguaNuevas: null,
-            ConexionesAlcantarilladoUbs: null,
-            ConexionesTotales: null,
-            UrlSspDashboard: null,
-            UrlSspAyudaMemoriaPdf: null,
-            FechaActualizacionArcGis: null);
     }
 
     private static List<GisProyectoRiesgoPointDto> ApplyFilters(
