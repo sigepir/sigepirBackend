@@ -1,0 +1,97 @@
+# ==============================================================================
+# PoC Integraciones Externas — PNSR SGPI
+# Pruebas manuales de conectividad HTTP contra fuentes públicas del Estado Peruano
+# ==============================================================================
+
+@cui = 2303142
+@mefCkanBase = https://api.datosabiertos.mef.gob.pe/DatosAbiertos/v1
+@mefPortalRest = https://datosabiertos.mef.gob.pe/Rest
+@ssiBase = https://ofi5.mef.gob.pe
+
+### 1. MEF Datos Abiertos (CKAN API) — Ejecución Presupuestal Gasto Diario 2026 (búsqueda libre q={CUI})
+GET {{mefCkanBase}}/datastore_search?resource_id=615644aa-ef73-4358-b4e0-0c20931632f3&q={{cui}}&limit=10
+Accept: application/json
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+
+### 2. MEF Datos Abiertos (CKAN API) — Ejecución Presupuestal Gasto Diario 2026 (filtro PRODUCTO_PROYECTO)
+GET {{mefCkanBase}}/datastore_search?resource_id=615644aa-ef73-4358-b4e0-0c20931632f3&filters={"PRODUCTO_PROYECTO":"{{cui}}"}&limit=10
+Accept: application/json
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+
+### 3. MEF Portal Datos Abiertos (Backend REST Interno) — Catálogo de Datasets (Inversiones / SIAF)
+POST {{mefPortalRest}}/PortalWebDatasets/v1.0/getDatasets
+Content-Type: application/json
+Accept: application/json
+Token: 
+
+{"search":"inversiones","sort":"nameasc","tags":[],"formats":[],"categories":[],"page":1}
+
+### 4. SSI / Invierte.pe — Datos Generales y Fase de Ejecución (JSON Endpoint)
+POST {{ssiBase}}/invierteWS/Ssi/traeDetInvSSI
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+Accept: application/json, text/javascript, */*; q=0.01
+Origin: https://ofi5.mef.gob.pe
+Referer: https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={{cui}}&tipo=2
+X-Requested-With: XMLHttpRequest
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+
+id={{cui}}&tipo=SIAF
+
+### 5. SSI / Invierte.pe — Ejecución Financiera SIAF (PIA, PIM, Certificado, Compromiso Anual, Devengado por Año)
+POST {{ssiBase}}/invierteWS/Dashboard/traeDevengSSI
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+Accept: application/json, text/javascript, */*; q=0.01
+Origin: https://ofi5.mef.gob.pe
+Referer: https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={{cui}}&tipo=2
+X-Requested-With: XMLHttpRequest
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+
+id={{cui}}&tipo=DEV2
+
+### 6. SSI / Invierte.pe — Resumen Financiero Acumulado y Año Vigente (tipo=FINAN)
+POST {{ssiBase}}/invierteWS/Dashboard/traeDevengSSI
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+Accept: application/json, text/javascript, */*; q=0.01
+Origin: https://ofi5.mef.gob.pe
+Referer: https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={{cui}}&tipo=2
+X-Requested-With: XMLHttpRequest
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+
+id={{cui}}&tipo=FINAN
+
+### 7. SSI / Invierte.pe — Seguimiento Formato 12-B (Avance Físico, Avance de Ejecución, Fotos, Situación)
+POST {{ssiBase}}/invierteWS/Ssi/traeInfSeguimF12B
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+Accept: application/json, text/javascript, */*; q=0.01
+Origin: https://ofi5.mef.gob.pe
+Referer: https://ofi5.mef.gob.pe/inviertews/Repseguim/ResumF12B?codigo={{cui}}
+X-Requested-With: XMLHttpRequest
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+
+id={{cui}}
+
+### 8. SSI / Invierte.pe (Interoperabilidad DWH) — Contratos SEACE vinculados al CUI
+POST {{ssiBase}}/invierteWS/Ssi/traeContratoSeaceDWH
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+Accept: application/json, text/javascript, */*; q=0.01
+Origin: https://ofi5.mef.gob.pe
+Referer: https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={{cui}}&tipo=2
+X-Requested-With: XMLHttpRequest
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+
+id={{cui}}&codsnip=0&vers=v2
+
+### 9. SSI / Invierte.pe (Interoperabilidad DWH) — Obras INFOBRAS (Contraloría) y Paralizaciones Ley 31589
+POST {{ssiBase}}/ssi/Ssi/traeDatosObraDWH
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+Accept: application/json, text/javascript, */*; q=0.01
+Origin: https://ofi5.mef.gob.pe
+Referer: https://ofi5.mef.gob.pe/ssi/Ssi/Index?codigo={{cui}}&tipo=2
+X-Requested-With: XMLHttpRequest
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+
+id={{cui}}
+
+### 10. GeoInvierte MEF (ArcGIS REST MapServer) — Georreferenciación y Ubigeo por CUI
+GET https://ws.mineco.gob.pe/server/rest/services/cartografia_pip_georef_edicion_lectura/MapServer/0/query?where=COD_UNICO%3D{{cui}}&outFields=*&returnGeometry=true&f=json
+Accept: application/json
