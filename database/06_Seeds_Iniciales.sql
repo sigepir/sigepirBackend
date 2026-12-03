@@ -1,34 +1,16 @@
+-- 06_Seeds_Iniciales.sql | BD_SSCPI | Autor: JBBV
 USE [BD_SSCPI];
 GO
-
-/*******************************************************************************
-* MVCS - PROGRAMA NACIONAL DE SANEAMIENTO RURAL (PNSR)
-* OFICINA DE TECNOLOGIAS DE LA INFORMACION (OTI) / OGEI
-* NOMBRE: 04-semillas-iniciales.sql (Base de Datos: BD_SSCPI)
-* OBJETIVO: Carga inicial idempotente (seed) de tablas maestras, seguridad RBAC,
-*           menus dinamicos, escalas OECE, alertas, parametros y fuentes externas.
-* DESCRIPCION: Alineado estrictamente a RD N. 001-2023-VIVIENDA/OGEI (LI-OTI.001
-*              y LI-OTI.002):
-*              - Descripciones de tablas maestras en MAYUSCULA y sin acentos.
-*              - Booleanos como CHAR(1) ('S'/'N').
-*              - Idempotente mediante MERGE (re-ejecutable sin duplicados).
-*              - Ejecutar DESPUES de 04-modelo-datos.sql.
-*
-* VER. | FECHA      | DESCRIPCION                                | DOCUMENTO REFERENCIA          | AUTOR
-* 1.0  | 19/11/2026 | Seed inicial                               | Mapeo SSCPI PNSR              | Arquitecto BD
-* 2.0  | 23/11/2026 | Adecuacion estricta RD 001-2023-VIVIENDA   | RD 001-2023-VIVIENDA/OGEI     | Arquitecto BD
-*******************************************************************************/
 
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET XACT_ABORT ON;
+SET NOCOUNT ON;
 GO
 
 BEGIN TRANSACTION;
 
--- =============================================================================
 -- 1. TABLAS MAESTRAS NORMALIZADAS ([Cfg].*) — MAYUSCULA SIN ACENTOS (LI-OTI.001)
--- =============================================================================
 
 MERGE [Cfg].[TiposUnidad] AS tgt
 USING (VALUES
@@ -308,9 +290,7 @@ WHEN NOT MATCHED THEN
     INSERT ([TipoAlertaId],[Severidad],[Habilitada],[ParametrosJson],[PlantillaTexto],[PlantillaSituacion])
     VALUES (src.[TipoAlertaId],src.[Severidad],'S',N'{}',src.[PlantillaTexto],src.[PlantillaSituacion]);
 
--- =============================================================================
 -- 2. SEGURIDAD, UNIDADES ORGANICAS, RBAC, MENUS Y USUARIOS ([Sec].*)
--- =============================================================================
 
 MERGE [Sec].[UnidadesOrganicas] AS tgt
 USING (
@@ -454,8 +434,11 @@ USING (
         ('DIRECCION_EJECUTIVA','reportes.exportar_mira'),('DIRECCION_EJECUTIVA','reportes.verificar'),('DIRECCION_EJECUTIVA','archivos.descargar'),
 
         ('ADMINISTRADOR','dashboard.ver'),('ADMINISTRADOR','proyectos.ver'),('ADMINISTRADOR','proyectos.asignar_responsable'),
-        ('ADMINISTRADOR','seguimiento.ver'),('ADMINISTRADOR','priorizados.ver'),('ADMINISTRADOR','riesgos.ver'),
-        ('ADMINISTRADOR','alertas.ver'),('ADMINISTRADOR','compromisos.ver'),('ADMINISTRADOR','reportes.ver'),
+        ('ADMINISTRADOR','seguimiento.ver'),('ADMINISTRADOR','seguimiento.registrar'),('ADMINISTRADOR','priorizados.ver'),
+        ('ADMINISTRADOR','priorizados.gestionar'),('ADMINISTRADOR','riesgos.ver'),('ADMINISTRADOR','riesgos.crear_editar'),
+        ('ADMINISTRADOR','riesgos.aceptar_rechazar'),('ADMINISTRADOR','riesgos.validar'),('ADMINISTRADOR','riesgos.revisar_semanal'),
+        ('ADMINISTRADOR','alertas.ver'),('ADMINISTRADOR','compromisos.ver'),('ADMINISTRADOR','compromisos.crear'),
+        ('ADMINISTRADOR','compromisos.editar'),('ADMINISTRADOR','reportes.ver'),
         ('ADMINISTRADOR','reportes.exportar_oficial'),('ADMINISTRADOR','reportes.verificar'),('ADMINISTRADOR','parametros.ver'),
         ('ADMINISTRADOR','parametros.editar'),('ADMINISTRADOR','archivos.subir'),('ADMINISTRADOR','archivos.descargar'),
         ('ADMINISTRADOR','sincronizacion.ver'),('ADMINISTRADOR','sincronizacion.ejecutar'),('ADMINISTRADOR','auditoria.ver'),
@@ -538,9 +521,7 @@ WHEN NOT MATCHED THEN
     INSERT ([UsuarioId],[UnidadOrganicaId],[Alcance],[PuedeValidar])
     VALUES (src.[UsuarioId],src.[UnidadOrganicaId],src.[Alcance],src.[PuedeValidar]);
 
--- =============================================================================
 -- 3. UMBRALES OECE, ANTICIPACIONES, PARAMETROS Y FUENTES ([Cfg].*, [Ext].*)
--- =============================================================================
 
 MERGE [Cfg].[UmbralesRiesgo] AS tgt
 USING (VALUES ('OECE_VIGENTE', 0.050, 0.180)) AS src([Codigo],[CorteBajaMax],[CorteAltaMin])
@@ -605,7 +586,7 @@ MERGE [Ext].[Fuentes] AS tgt
 USING (
     SELECT v.[Codigo], v.[Nombre], v.[EntidadEmisora], mf.[MecanismoFuenteId], v.[UrlReferencia], v.[PrioridadGeneral]
     FROM (VALUES
-        ('SSP',          N'Sistema de Seguimiento de Proyectos',      N'MVCS / PNSR',            'API_REST',            NULL,                                         1),
+        ('SSP',          N'Sistema de Seguimiento de Proyectos',      N'MVCS / PNSR',            'API_REST',            'https://monitoreo.vivienda.gob.pe/api/v1',   1),
         ('SSI_MEF',      N'Datos Abiertos MEF / Consulta Amigable',   N'Ministerio de Economía', 'DATOS_ABIERTOS_CKAN', 'https://api.datosabiertos.mef.gob.pe',       2),
         ('INVIERTE_PE',  N'Banco de Inversiones / Formato 12-B (MEF)',N'Ministerio de Economía', 'DATOS_ABIERTOS_CKAN', 'https://datosabiertos.mef.gob.pe',           3),
         ('SEACE_OECE',   N'Portal de Contrataciones Abiertas (OCDS)', N'OECE',                   'ARCHIVO_PERIODICO',   'https://contratacionesabiertas.oece.gob.pe', 4),
@@ -614,15 +595,15 @@ USING (
     INNER JOIN [Cfg].[MecanismosFuente] AS mf ON mf.[Codigo] = v.[MecCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
+WHEN MATCHED AND tgt.[UrlReferencia] IS NULL AND src.[UrlReferencia] IS NOT NULL THEN
+    UPDATE SET [UrlReferencia] = src.[UrlReferencia]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Nombre],[EntidadEmisora],[MecanismoFuenteId],[UrlReferencia],[PrioridadGeneral])
     VALUES (src.[Codigo],src.[Nombre],src.[EntidadEmisora],src.[MecanismoFuenteId],src.[UrlReferencia],src.[PrioridadGeneral]);
 
 
--- =============================================================================
 -- 4. CONTRASENA INICIAL PBKDF2-SHA256 PARA USUARIOS SEMBRADOS (Clave: Pnsr#2026Ok!)
 --    Y PLANTILLAS VIGENTES DE AYUDA MEMORIA ([Cfg].[PlantillasDocumento])
--- =============================================================================
 UPDATE [Sec].[Usuarios]
 SET [HashContrasena] = 'PBKDF2$100000$jKLkCjAPpRbISyhAOjr0Og==$o3Qffr36VxyERYOw0hqp6/Qs+aMfdtyw4muxJXL8NHM='
 WHERE [HashContrasena] IS NULL OR [HashContrasena] = '';
@@ -640,10 +621,8 @@ WHEN NOT MATCHED THEN
 COMMIT TRANSACTION;
 GO
 
--- =============================================================================
 -- 5. SEMILLAS V12 - ROLES JEFE/CONSULTA, PERMISOS ADMIN/CORTES, MENU ADMIN,
 --    CALENDARIO DE CORTES Y UMBRAL DE OBRA ATRASADA (D.S. 009-2025-EF)
--- =============================================================================
 
 MERGE [Sec].[Roles] AS tgt
 USING (VALUES

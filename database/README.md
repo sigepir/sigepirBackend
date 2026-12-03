@@ -1,25 +1,34 @@
 # Base de Datos `BD_SSCPI` (SQL Server 2019 / 2022+ · Estándar MVCS)
 
-Scripts ordenados e idempotentes para crear una base de datos `BD_SSCPI` desde cero en Docker o SQL Server local:
+Scripts modulares e idempotentes en orden de ejecución:
 
-1. `00-crear-bd-sscpi.sql` — Crea `[BD_SSCPI]` con `Modern_Spanish_CI_AS` y `READ_COMMITTED_SNAPSHOT ON`.
-2. `01-modelo-datos.sql` — Crea los 5 esquemas MVCS (`Sec`, `Cfg`, `Ext`, `App`, `Aud`), las **76 tablas**, **127 FKs** y la vista `[App].[vw_ProyectoConsolidado]`.
-3. `02-semillas-iniciales.sql` — Carga las 22 tablas maestras normalizadas, 10 unidades orgánicas, 5 roles, 31 permisos, 9 menús dinámicos, 8 usuarios con contraseña PBKDF2-SHA256 (**`Pnsr#2026Ok!`**), escalas/umbrales OECE, 31 parámetros globales, 5 fuentes externas y plantillas de Ayuda Memoria (`AME`, `AMR`).
-4. `03-semillas-operativas-demo.sql` — Carga operativa inicial (Ubigeos, lotes, 4 proyectos en `CacheSspProyectos` / `CacheMefPresupuestos` / `ProyectoGestiones`, Curva S, hitos, priorizaciones, riesgos OECE, planes de acción y compromisos).
+1. `00_CreateDatabase.sql` — Crea `[BD_SSCPI]` (`Modern_Spanish_CI_AS`, `READ_COMMITTED_SNAPSHOT ON`).
+2. `01_CreateSchemas.sql` — Crea los 5 esquemas MVCS (`Sec`, `Cfg`, `Ext`, `App`, `Aud`).
+3. `02_CreateTables_Sec_Cfg.sql` — Crea las 39 tablas de `[Sec]` (10) y `[Cfg]` (29).
+4. `03_CreateTables_Ext_App_Aud.sql` — Crea las 43 tablas de `[Ext]` (10), `[App]` (30) y `[Aud]` (3).
+5. `04_ForeignKeys_Indexes.sql` — Crea las 131 FKs (`WITH CHECK`), 118 índices no agrupados, la vista `[App].[vw_ProyectoConsolidado]` y las propiedades extendidas (`MS_Description`).
+6. `05_Security_u_sscpi.sql` — Configura `[u_sscpi]` con mínimo privilegio, `DENY DELETE` en todos los esquemas y `DENY UPDATE, DELETE` en `[Aud]`.
+7. `06_Seeds_Iniciales.sql` — Carga inicial idempotente (`MERGE`) de catálogos, unidades orgánicas, RBAC, menús, usuarios, parámetros y fuentes externas.
+8. `07_Seeds_Operativas_Demo.sql` — *(Opcional, solo demo)* No ejecutar si se sincroniza cartera real desde SSP (`POST /api/v1/sincronizacion/SSP/ejecutar`).
 
-## Ejecución rápida con `sqlcmd` (Docker)
-
-Reemplaza `<CONTAINER>` y `<SA_PASSWORD>` por el nombre de tu contenedor y contraseña `sa`:
+## Ejecución con `sqlcmd` (Docker)
 
 ```powershell
 docker cp database <CONTAINER>:/tmp/sscpi_db
-docker exec -i <CONTAINER> /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "<SA_PASSWORD>" -C -i /tmp/sscpi_db/00-crear-bd-sscpi.sql
-docker exec -i <CONTAINER> /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "<SA_PASSWORD>" -C -i /tmp/sscpi_db/01-modelo-datos.sql
-docker exec -i <CONTAINER> /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "<SA_PASSWORD>" -C -i /tmp/sscpi_db/02-semillas-iniciales.sql
-docker exec -i <CONTAINER> /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "<SA_PASSWORD>" -C -i /tmp/sscpi_db/03-semillas-operativas-demo.sql
+foreach ($s in @(
+  '00_CreateDatabase.sql',
+  '01_CreateSchemas.sql',
+  '02_CreateTables_Sec_Cfg.sql',
+  '03_CreateTables_Ext_App_Aud.sql',
+  '04_ForeignKeys_Indexes.sql',
+  '05_Security_u_sscpi.sql',
+  '06_Seeds_Iniciales.sql'
+)) {
+  docker exec -i <CONTAINER> /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "<SA_PASSWORD>" -C -b -i "/tmp/sscpi_db/$s"
+}
 ```
 
-## Credenciales iniciales sembradas (clave para todos: `Pnsr#2026Ok!`)
+## Credenciales iniciales sembradas (clave: `Pnsr#2026Ok!`)
 
 | Correo | Rol | Unidad | Validador |
 |---|---|---|---|
