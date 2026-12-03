@@ -81,8 +81,8 @@ public sealed record LoteCargaDto(
     string FuenteCodigo,
     string TipoEjecucion,
     DateOnly FechaCorte,
-    DateTimeOffset IniciadoEn,
-    DateTimeOffset? FinalizadoEn,
+    DateTimeOffset FechaInicio,
+    DateTimeOffset? FechaFin,
     string Estado,
     int RegistrosLeidos,
     int RegistrosAplicados,
@@ -124,12 +124,21 @@ public sealed record UsuarioAdminUpsertRequest(
     bool EsValidador,
     string? ClaveInicial,
     IReadOnlyList<string> Roles,
-    IReadOnlyList<AlcanceUnidadUpsertItem>? AlcanceUnidades);
+    IReadOnlyList<AlcanceUnidadUpsertItem>? AlcanceUnidades,
+    bool Activo = true);
+
+public sealed record UsuarioEstadoRequest(bool Activo);
 
 public sealed record AlcanceUnidadUpsertItem(
     string UnidadCodigo,
     string Alcance,
     bool PuedeValidar);
+
+public sealed record PermisoAdminDto(
+    long Id,
+    string Codigo,
+    string Modulo,
+    string Descripcion);
 
 public sealed record RolAdminDto(
     long Id,
@@ -138,4 +147,14 @@ public sealed record RolAdminDto(
     string Nombre,
     string AlcanceDefecto,
     string PoliticaContrasenaCodigo,
+    IReadOnlyList<string> Permisos);
+
+public sealed record RolAdminUpsertRequest(
+    long? Id,
+    string Codigo,
+    string CodigoFront,
+    string Nombre,
+    string? Descripcion,
+    string AlcanceDefecto,
+    string? PoliticaContrasenaCodigo,
     IReadOnlyList<string> Permisos);

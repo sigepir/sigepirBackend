@@ -125,7 +125,7 @@ public sealed record PriorizadoItemDto(
     string Meta,
     DateOnly FechaMeta,
     string Sustento,
-    DateOnly VigenteDesde,
+    DateOnly FechaInicioVigencia,
     int Version);
 
 public sealed record PriorizacionHistorialDto(

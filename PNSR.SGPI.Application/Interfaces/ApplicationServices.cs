@@ -104,13 +104,16 @@ public interface IAdminAuditoriaService
     Task<PagedResult<EventoAuditoriaDto>> GetEventosAuditoriaAsync(string? entidad, long? usuarioId, DateTimeOffset? desde, DateTimeOffset? hasta, Guid? correlacionId, int page, int pageSize, CancellationToken ct = default);
     Task<IReadOnlyList<UsuarioAdminDto>> GetUsuariosAsync(CancellationToken ct = default);
     Task<UsuarioAdminDto> UpsertUsuarioAsync(UsuarioAdminUpsertRequest request, CancellationToken ct = default);
+    Task<UsuarioAdminDto> SetUsuarioActivoAsync(long id, bool activo, CancellationToken ct = default);
     Task<IReadOnlyList<RolAdminDto>> GetRolesAsync(CancellationToken ct = default);
+    Task<RolAdminDto> UpsertRolAsync(RolAdminUpsertRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<PermisoAdminDto>> GetPermisosAsync(CancellationToken ct = default);
     Task LogAccesoDenegadoAsync(string ruta, string metodo, string? permisoFaltante, CancellationToken ct = default);
 }
 
 /// <summary>
 /// Servicio de interoperabilidad geoespacial (GIS / OpenLayers / ArcGIS REST) para el visor del PNSR.
-/// Combina la georreferenciación oficial de OGEI-MVCS (portalgis.vivienda.gob.pe) y GeoInvierte-MEF
+/// Combina la georreferenciación oficial de SSP-MVCS y OGEI-MVCS (portalgis.vivienda.gob.pe)
 /// con la matriz de riesgos 5x5, alertas, presupuesto SIAF y unidades operativas del PNSR.
 /// </summary>
 public interface IGisService

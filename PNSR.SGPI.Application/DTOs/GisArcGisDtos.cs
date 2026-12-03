@@ -115,12 +115,11 @@ public sealed record GeoJsonPointGeometryDto(
     [property: JsonPropertyName("coordinates")] IReadOnlyList<double> Coordinates);
 
 /// <summary>
-/// Catálogo de servicios y capas ArcGIS REST oficiales (MVCS OGEI + MEF GeoInvierte)
+/// Catálogo de servicios y capas ArcGIS REST oficiales (MVCS OGEI)
 /// preconfigurados para que el desarrollador GIS del visor los consuma directamente.
 /// </summary>
 public sealed record GisCapasCatalogoResponse(
     string ServidorArcGisMvcsBaseUrl,
-    string ServidorArcGisMefBaseUrl,
     IReadOnlyList<GisCapaExternaConfigDto> CapasOficiales,
     IReadOnlyDictionary<string, string> SimbologiaSemaforoRiesgos);
 

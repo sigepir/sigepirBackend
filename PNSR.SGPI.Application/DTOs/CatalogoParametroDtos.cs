@@ -28,7 +28,7 @@ public sealed record UmbralRiesgoDto(
     string Codigo,
     decimal CorteBajaMax,
     decimal CorteAltaMin,
-    DateOnly VigenteDesde);
+    DateOnly FechaInicioVigencia);
 
 public sealed record EscalasRiesgoDto(
     IReadOnlyList<EscalaValorDto> Probabilidad,
