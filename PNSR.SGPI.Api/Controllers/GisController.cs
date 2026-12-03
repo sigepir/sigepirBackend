@@ -17,7 +17,7 @@ namespace PNSR.SGPI.Api.Controllers;
 public sealed class GisController(IGisService gisService) : ControllerBase
 {
     /// <summary>
-    /// Devuelve el catálogo de capas ArcGIS REST oficiales (OGEI-MVCS y GeoInvierte-MEF)
+    /// Devuelve el catálogo de capas ArcGIS REST oficiales (OGEI-MVCS)
     /// y la paleta oficial de colores del semáforo de riesgos para configurar el visor OpenLayers.
     /// </summary>
     [HttpGet("capas-oficiales")]
@@ -61,8 +61,8 @@ public sealed class GisController(IGisService gisService) : ControllerBase
 
     /// <summary>
     /// Obtiene la georreferenciación oficial (Latitud/Longitud WGS84), Ubigeo, Centro Poblado,
-    /// presupuesto SIAF 2026 y nivel de riesgo para un CUI específico (ej. 2303142),
-    /// consultando la BD local + OGEI-MVCS (Mapa_Inversiones_MEF y Mapa_Proyectos_PIP_MVCS) + GeoInvierte MEF.
+    /// presupuesto SIAF y nivel de riesgo para un CUI específico (ej. 2303142),
+    /// consultando la BD local (SSP-MVCS) y las capas OGEI-MVCS.
     /// </summary>
     [HttpGet("proyectos/{cui}")]
     [ProducesResponseType(typeof(GisProyectoRiesgoPointDto), StatusCodes.Status200OK)]
@@ -78,7 +78,7 @@ public sealed class GisController(IGisService gisService) : ControllerBase
             return NotFound(new ProblemDetails
             {
                 Title = "Proyecto no encontrado en capas GIS",
-                Detail = $"No se encontraron coordenadas ni datos para el CUI '{cui}' en la BD local ni en los servicios ArcGIS de OGEI-MVCS / GeoInvierte.",
+                Detail = $"No se encontraron coordenadas ni datos para el CUI '{cui}' en la BD local ni en los servicios GIS de OGEI-MVCS.",
                 Status = StatusCodes.Status404NotFound
             });
         }

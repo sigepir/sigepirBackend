@@ -84,6 +84,19 @@ public sealed class GlobalExceptionMiddleware(
                 };
                 break;
 
+            case UnauthorizedAccessException uex when IsFileSystemPermissionError(uex):
+                logger.LogError(uex, "Error de permisos de almacenamiento en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
+                statusCode = StatusCodes.Status500InternalServerError;
+                problem = new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/storage-permission",
+                    Title = "Error de almacenamiento interno",
+                    Status = statusCode,
+                    Detail = "El servidor no cuenta con permisos de escritura en el repositorio de archivos configurado.",
+                    Instance = context.Request.Path
+                };
+                break;
+
             case UnauthorizedAccessException uex:
                 statusCode = StatusCodes.Status401Unauthorized;
                 problem = new ProblemDetails
@@ -92,6 +105,56 @@ public sealed class GlobalExceptionMiddleware(
                     Title = "No autorizado",
                     Status = statusCode,
                     Detail = uex.Message,
+                    Instance = context.Request.Path
+                };
+                break;
+
+            case ArgumentException aex:
+                statusCode = StatusCodes.Status400BadRequest;
+                problem = new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/bad-request",
+                    Title = "Parámetro inválido",
+                    Status = statusCode,
+                    Detail = aex.Message,
+                    Instance = context.Request.Path
+                };
+                break;
+
+            case OperationCanceledException when context.RequestAborted.IsCancellationRequested:
+                statusCode = 499;
+                problem = new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/client-closed",
+                    Title = "Solicitud cancelada por el cliente",
+                    Status = statusCode,
+                    Detail = "La operación fue cancelada antes de completarse.",
+                    Instance = context.Request.Path
+                };
+                break;
+
+            case TimeoutException or TaskCanceledException:
+                logger.LogWarning(ex, "Timeout invocando recurso externo en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
+                statusCode = StatusCodes.Status504GatewayTimeout;
+                problem = new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/gateway-timeout",
+                    Title = "Tiempo de espera agotado",
+                    Status = statusCode,
+                    Detail = "Un servicio externo (SSP/MEF/OGEI) excedió el tiempo máximo de respuesta.",
+                    Instance = context.Request.Path
+                };
+                break;
+
+            case HttpRequestException hex:
+                logger.LogError(hex, "Error de comunicación con servicio externo en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
+                statusCode = StatusCodes.Status502BadGateway;
+                problem = new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/bad-gateway",
+                    Title = "Error en servicio externo",
+                    Status = statusCode,
+                    Detail = "No se pudo completar la comunicación con el servicio externo solicitado.",
                     Instance = context.Request.Path
                 };
                 break;
@@ -159,6 +222,11 @@ public sealed class GlobalExceptionMiddleware(
         context.Response.ContentType = "application/problem+json";
         await context.Response.WriteAsync(JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     }
+
+    private static bool IsFileSystemPermissionError(UnauthorizedAccessException ex) =>
+        (ex.TargetSite?.DeclaringType?.Namespace?.StartsWith("System.IO", StringComparison.Ordinal) ?? false)
+        || ex.Message.Contains("Access to the path", StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains("Acceso denegado a la ruta", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>

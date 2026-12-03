@@ -52,11 +52,13 @@ public sealed class HttpCurrentUserService(IHttpContextAccessor httpContextAcces
         User?.FindAll(ClaimTypes.Role).Select(c => c.Value).ToArray() ?? Array.Empty<string>();
 
     public bool HasPermission(string permissionCode) =>
-        Permissions.Contains(permissionCode, StringComparer.OrdinalIgnoreCase);
+        Permissions.Contains(permissionCode, StringComparer.OrdinalIgnoreCase)
+        || Roles.Contains("ADMINISTRADOR", StringComparer.OrdinalIgnoreCase);
 
     public bool CanAccessUnit(long unidadOrganicaId) =>
         HasGlobalScope || AllowedUnitIds.Contains(unidadOrganicaId);
 
     public bool CanValidateUnit(long unidadOrganicaId) =>
-        User?.FindAll("uo_val").Any(c => long.TryParse(c.Value, out var id) && id == unidadOrganicaId) == true;
+        Roles.Contains("ADMINISTRADOR", StringComparer.OrdinalIgnoreCase)
+        || User?.FindAll("uo_val").Any(c => long.TryParse(c.Value, out var id) && id == unidadOrganicaId) == true;
 }

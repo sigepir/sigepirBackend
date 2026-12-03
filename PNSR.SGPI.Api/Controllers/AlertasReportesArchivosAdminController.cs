@@ -114,6 +114,7 @@ public sealed class AlertasReportesArchivosAdminController(
     }
 
     [HttpGet("auditoria/eventos")]
+    [HttpGet("admin/auditoria")]
     [Authorize(Policy = PermissionCodes.AuditoriaVer)]
     public async Task<ActionResult<PagedResult<EventoAuditoriaDto>>> GetEventosAuditoria(
         [FromQuery] string? entidad, [FromQuery] long? usuarioId,
@@ -135,8 +136,48 @@ public sealed class AlertasReportesArchivosAdminController(
         return Created($"/api/v1/admin/usuarios/{user.Id}", user);
     }
 
+    [HttpPut("admin/usuarios/{id:long}")]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    public async Task<ActionResult<UsuarioAdminDto>> UpdateUsuario(
+        [FromRoute] long id,
+        [FromBody] UsuarioAdminUpsertRequest request,
+        CancellationToken ct)
+    {
+        var user = await adminAuditoriaService.UpsertUsuarioAsync(request with { Id = id }, ct);
+        return Ok(user);
+    }
+
+    [HttpPatch("admin/usuarios/{id:long}/estado")]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    public async Task<ActionResult<UsuarioAdminDto>> SetUsuarioEstado(
+        [FromRoute] long id,
+        [FromBody] UsuarioEstadoRequest request,
+        CancellationToken ct)
+        => Ok(await adminAuditoriaService.SetUsuarioActivoAsync(id, request.Activo, ct));
+
     [HttpGet("admin/roles")]
     [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
     public async Task<ActionResult<IReadOnlyList<RolAdminDto>>> GetRoles(CancellationToken ct)
         => Ok(await adminAuditoriaService.GetRolesAsync(ct));
+
+    [HttpPost("admin/roles")]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    public async Task<ActionResult<RolAdminDto>> CreateRol([FromBody] RolAdminUpsertRequest request, CancellationToken ct)
+    {
+        var rol = await adminAuditoriaService.UpsertRolAsync(request with { Id = null }, ct);
+        return Created($"/api/v1/admin/roles/{rol.Id}", rol);
+    }
+
+    [HttpPut("admin/roles/{id:long}")]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    public async Task<ActionResult<RolAdminDto>> UpdateRol(
+        [FromRoute] long id,
+        [FromBody] RolAdminUpsertRequest request,
+        CancellationToken ct)
+        => Ok(await adminAuditoriaService.UpsertRolAsync(request with { Id = id }, ct));
+
+    [HttpGet("admin/permisos")]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    public async Task<ActionResult<IReadOnlyList<PermisoAdminDto>>> GetPermisos(CancellationToken ct)
+        => Ok(await adminAuditoriaService.GetPermisosAsync(ct));
 }

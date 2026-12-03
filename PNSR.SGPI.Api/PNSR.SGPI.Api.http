@@ -5,7 +5,7 @@
 # ENDPOINTS GIS / ARCGIS / OPENLAYERS (Para el Desarrollador GIS)
 # ==============================================================================
 
-### 1. Catálogo de Capas ArcGIS Oficiales (MVCS OGEI & MEF GeoInvierte) + Paleta Semáforo
+### 1. Catálogo de Capas ArcGIS Oficiales (MVCS OGEI) + Paleta Semáforo
 GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/capas-oficiales
 Accept: application/json
 
@@ -21,7 +21,7 @@ Accept: application/json
 GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/proyectos-riesgos.geojson
 Accept: application/geo+json
 
-### 5. Consulta Georreferenciada por CUI (Cruza BD Local + OGEI Mapa_Inversiones_MEF + Mapa_Proyectos_PIP_MVCS + GeoInvierte)
+### 5. Consulta Georreferenciada por CUI (Cruza BD Local SSP-MVCS + OGEI Mapa_Inversiones_MEF + Mapa_Proyectos_PIP_MVCS)
 GET {{PNSR.SGPI.Api_HostAddress}}/api/v1/gis/proyectos/{{cui}}
 Accept: application/json
 
