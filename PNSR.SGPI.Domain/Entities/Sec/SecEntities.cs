@@ -30,7 +30,7 @@ public sealed class Usuario : SoftDeletableEntity
     public bool OcultoSelector { get; set; }
     public string PreferenciaNav { get; set; } = "fijo";
     public string? HashContrasena { get; set; }
-    public DateTimeOffset? UltimoAccesoEn { get; set; }
+    public DateTimeOffset? FechaUltimoAcceso { get; set; }
 
     public UnidadOrganica? UnidadOrganica { get; set; }
     public ICollection<UsuarioRol> UsuarioRoles { get; set; } = new List<UsuarioRol>();
@@ -88,8 +88,8 @@ public sealed class UsuarioRol : SoftDeletableEntity
     public long UsuarioRolId { get; set; }
     public long UsuarioId { get; set; }
     public long RolId { get; set; }
-    public DateOnly VigenteDesde { get; set; }
-    public DateOnly? VigenteHasta { get; set; }
+    public DateOnly FechaInicioVigencia { get; set; }
+    public DateOnly? FechaFinVigencia { get; set; }
 
     public Usuario? Usuario { get; set; }
     public Rol? Rol { get; set; }
@@ -133,9 +133,9 @@ public sealed class Sesion : AuditableEntity
     public string TokenHash { get; set; } = string.Empty;
     public string? IpOrigen { get; set; }
     public string? AgenteNavegador { get; set; }
-    public DateTimeOffset EmitidoEn { get; set; }
-    public DateTimeOffset ExpiraEn { get; set; }
-    public DateTimeOffset? RevocadoEn { get; set; }
+    public DateTimeOffset FechaEmision { get; set; }
+    public DateTimeOffset FechaExpiracion { get; set; }
+    public DateTimeOffset? FechaRevocacion { get; set; }
     public string? MotivoRevocacion { get; set; }
 
     public Usuario? Usuario { get; set; }

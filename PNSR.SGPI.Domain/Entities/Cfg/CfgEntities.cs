@@ -199,8 +199,8 @@ public sealed class Parametro : SoftDeletableEntity
     public string TipoValor { get; set; } = "STRING";
     public string Ambito { get; set; } = "GLOBAL";
     public string Descripcion { get; set; } = string.Empty;
-    public DateOnly VigenteDesde { get; set; }
-    public DateOnly? VigenteHasta { get; set; }
+    public DateOnly FechaInicioVigencia { get; set; }
+    public DateOnly? FechaFinVigencia { get; set; }
 }
 
 public sealed class ParametroHistorial : AuditableEntity
@@ -222,8 +222,8 @@ public sealed class UmbralRiesgo : SoftDeletableEntity
     public string Codigo { get; set; } = string.Empty;
     public decimal CorteBajaMax { get; set; } = 0.050m;
     public decimal CorteAltaMin { get; set; } = 0.180m;
-    public DateOnly VigenteDesde { get; set; }
-    public DateOnly? VigenteHasta { get; set; }
+    public DateOnly FechaInicioVigencia { get; set; }
+    public DateOnly? FechaFinVigencia { get; set; }
 }
 
 public sealed class AnticipacionAlerta : SoftDeletableEntity

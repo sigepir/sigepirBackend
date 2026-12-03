@@ -22,7 +22,7 @@ public sealed class SecretoReferencia : SoftDeletableEntity
     public string ClaveLogica { get; set; } = string.Empty;
     public string ProveedorVault { get; set; } = string.Empty;
     public string RutaSecreto { get; set; } = string.Empty;
-    public DateTimeOffset? RotadoEn { get; set; }
+    public DateTimeOffset? FechaRotacion { get; set; }
 
     public Fuente? Fuente { get; set; }
 }
@@ -61,8 +61,8 @@ public sealed class LoteCarga : AuditableEntity
     public long? TrabajoSincronizacionId { get; set; }
     public string TipoEjecucion { get; set; } = "MANUAL";
     public DateOnly FechaCorte { get; set; }
-    public DateTimeOffset IniciadoEn { get; set; }
-    public DateTimeOffset? FinalizadoEn { get; set; }
+    public DateTimeOffset FechaInicio { get; set; }
+    public DateTimeOffset? FechaFin { get; set; }
     public long EstadoLoteId { get; set; }
     public int RegistrosLeidos { get; set; }
     public int RegistrosAplicados { get; set; }

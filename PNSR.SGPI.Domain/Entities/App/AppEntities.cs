@@ -17,7 +17,7 @@ public sealed class Archivo : SoftDeletableEntity
     public long TipoEvidenciaId { get; set; }
     public string EstadoEscaneo { get; set; } = "PENDIENTE";
     public string EstadoVerificacion { get; set; } = "OK";
-    public DateTimeOffset? VerificadoEn { get; set; }
+    public DateTimeOffset? FechaVerificacion { get; set; }
     public long UsuarioId { get; set; }
 
     public Cfg.TipoEvidencia? TipoEvidencia { get; set; }
@@ -193,7 +193,7 @@ public sealed class Priorizacion : SoftDeletableEntity
     public DateOnly FechaMeta { get; set; }
     public string Sustento { get; set; } = string.Empty;
     public long? ArchivoId { get; set; }
-    public DateOnly VigenteDesde { get; set; }
+    public DateOnly FechaInicioVigencia { get; set; }
     public long UsuarioId { get; set; }
 
     public ProyectoGestion? ProyectoGestion { get; set; }
@@ -236,7 +236,7 @@ public sealed class ContrasteFuente : SoftDeletableEntity
     public long EstadoConciliacionId { get; set; }
     public string? ComentarioConciliacion { get; set; }
     public long? UsuarioIdConciliador { get; set; }
-    public DateTimeOffset? ConciliadoEn { get; set; }
+    public DateTimeOffset? FechaConciliacion { get; set; }
 
     public ProyectoGestion? ProyectoGestion { get; set; }
     public Ext.Fuente? FuentePrimaria { get; set; }
@@ -430,7 +430,7 @@ public sealed class Alerta : AuditableEntity
     public DateOnly FechaCorte { get; set; }
     public string ClaveDeduplicacion { get; set; } = string.Empty;
     public bool Vigente { get; set; } = true;
-    public DateTimeOffset? ResueltaEn { get; set; }
+    public DateTimeOffset? FechaResolucion { get; set; }
 
     public Cfg.TipoAlerta? TipoAlerta { get; set; }
     public ProyectoGestion? ProyectoGestion { get; set; }
@@ -448,7 +448,7 @@ public sealed class Notificacion : AuditableEntity
     public string Canal { get; set; } = "IN_APP";
     public string Titulo { get; set; } = string.Empty;
     public string Cuerpo { get; set; } = string.Empty;
-    public DateTimeOffset EnviadaEn { get; set; }
+    public DateTimeOffset FechaEnvio { get; set; }
 
     public Alerta? Alerta { get; set; }
     public Sec.Usuario? Usuario { get; set; }
@@ -458,7 +458,7 @@ public sealed class NotificacionLectura : AuditableEntity
 {
     public long NotificacionId { get; set; }
     public long UsuarioId { get; set; }
-    public DateTimeOffset LeidaEn { get; set; }
+    public DateTimeOffset FechaLectura { get; set; }
 
     public Notificacion? Notificacion { get; set; }
     public Sec.Usuario? Usuario { get; set; }
