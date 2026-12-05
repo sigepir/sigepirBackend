@@ -48,8 +48,8 @@ public sealed record ProyectoResumenDto(
     int AlertasCriticas,
     bool TieneDiscrepanciaAvance,
     int Version,
-    double Lat = 0d,
-    double Lng = 0d,
+    double? Lat = null,
+    double? Lng = null,
     string? Zona = null,
     int Benef = 0,
     int Conex = 0,
@@ -198,3 +198,39 @@ public sealed record BusquedaGlobalItemDto(
 public sealed record BusquedaGlobalResponse(
     string Query,
     IReadOnlyList<BusquedaGlobalItemDto> Resultados);
+
+public sealed record ProyeccionMensualSemanaDto(
+    DateOnly Fecha,
+    decimal? Fis,
+    string Hito);
+
+public sealed record ProyeccionMensualDto(
+    long Id,
+    string Cui,
+    string Ym,
+    decimal? Fis,
+    decimal Dev,
+    DateOnly FechaRegistro,
+    IReadOnlyList<ProyeccionMensualSemanaDto> Semanas);
+
+public sealed record ProyeccionMensualRequest(
+    string Ym,
+    decimal? Fis,
+    decimal Dev,
+    IReadOnlyList<ProyeccionMensualSemanaDto> Semanas);
+
+public sealed record CartaFianzaDto(
+    long Id,
+    string Tipo,
+    string Origen,
+    string Empresa,
+    decimal Monto,
+    DateOnly FechaVencimiento);
+
+public sealed record ValorizacionDto(
+    long Id,
+    int Numero,
+    string Periodo,
+    decimal Monto,
+    string Estado,
+    DateOnly? FechaPago);

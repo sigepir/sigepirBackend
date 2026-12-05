@@ -97,7 +97,8 @@ public sealed record CompromisoDto(
     string Est,
     DateOnly FechaRegistro,
     IReadOnlyList<long> ArchivoIds,
-    int Version);
+    int Version,
+    string Tipo = "Compromiso");
 
 public sealed record CompromisoUpsertRequest(
     string Cui,
@@ -107,14 +108,17 @@ public sealed record CompromisoUpsertRequest(
     DateOnly F,
     string Est,
     long? ArchivoEvidenciaId,
-    int? Version);
+    int? Version,
+    string? Tipo = "Compromiso");
 
 public sealed record CompromisosBandejaResponse(
     int Pendientes,
     int EnCurso,
     int Vencidos,
     int Cumplidos,
-    IReadOnlyList<CompromisoDto> Items);
+    IReadOnlyList<CompromisoDto> Items,
+    int CompromisoCount = 0,
+    int ContingenciaCount = 0);
 
 public sealed record PriorizadoItemDto(
     long PriorizacionId,

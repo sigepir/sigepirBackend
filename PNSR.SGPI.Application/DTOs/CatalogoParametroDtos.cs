@@ -97,3 +97,21 @@ public sealed record AnticipacionUpsertItem(
     string? Cui,
     short DiasHito,
     short DiasAccion);
+
+public sealed record CalendarioCortesDto(
+    byte SemA,
+    string SemAH,
+    byte SemV,
+    string SemVH,
+    byte MenN,
+    string MenH,
+    IReadOnlyList<string> Feriados);
+
+public sealed record UpdateCalendarioCortesRequest(
+    byte SemA,
+    string SemAH,
+    byte SemV,
+    string SemVH,
+    byte MenN,
+    string MenH,
+    IReadOnlyList<string>? Feriados);

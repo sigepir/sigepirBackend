@@ -36,6 +36,12 @@ public static class PermissionCodes
     public const string SincronizacionEjecutar = "sincronizacion.ejecutar";
     public const string AuditoriaVer = "auditoria.ver";
     public const string AdminUsuariosRoles = "admin.usuarios_roles";
+    public const string AdminUsuariosVer = "admin.usuarios.ver";
+    public const string AdminUsuariosGestionar = "admin.usuarios.gestionar";
+    public const string AdminAuditoriaVer = "admin.auditoria.ver";
+    public const string CortesConfigurar = "cortes.configurar";
+    public const string ProyeccionMensualRegistrar = "proyeccion.mensual.registrar";
+    public const string CartasFianzaEditar = "cartas_fianza.editar";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -49,6 +55,8 @@ public static class PermissionCodes
         ParametrosVer, ParametrosEditar,
         ArchivosSubir, ArchivosDescargar,
         SincronizacionVer, SincronizacionEjecutar,
-        AuditoriaVer, AdminUsuariosRoles
+        AuditoriaVer, AdminUsuariosRoles,
+        AdminUsuariosVer, AdminUsuariosGestionar, AdminAuditoriaVer,
+        CortesConfigurar, ProyeccionMensualRegistrar, CartasFianzaEditar
     ];
 }

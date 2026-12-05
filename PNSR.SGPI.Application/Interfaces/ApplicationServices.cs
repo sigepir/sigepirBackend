@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using PNSR.SGPI.Application.DTOs;
+using PNSR.SGPI.Application.DTOs.Ssp;
 
 namespace PNSR.SGPI.Application.Interfaces;
 
@@ -27,6 +29,8 @@ public interface IParametroService
     Task<ParametrosConfigDto> GetConfigAsync(CancellationToken ct = default);
     Task<ParametrosConfigDto> UpdateConfigAsync(UpdateParametrosRequest request, CancellationToken ct = default);
     Task<EscalasRiesgoDto> RestablecerOeceAsync(CancellationToken ct = default);
+    Task<CalendarioCortesDto> GetCalendarioCortesAsync(CancellationToken ct = default);
+    Task<CalendarioCortesDto> UpdateCalendarioCortesAsync(UpdateCalendarioCortesRequest request, CancellationToken ct = default);
 }
 
 public interface IProyectoService
@@ -44,6 +48,11 @@ public interface ISeguimientoService
     Task<SeguimientoBandejaResponse> GetBandejaAsync(CancellationToken ct = default);
     Task<SeguimientoBandejaItemDto> RegistrarSeguimientoAsync(string cui, SeguimientoSemanalRequest request, CancellationToken ct = default);
     Task ConfirmarRevisionRiesgosAsync(string cui, CancellationToken ct = default);
+    Task<IReadOnlyList<ProyeccionMensualDto>> GetProyeccionesMensualesAsync(string cui, CancellationToken ct = default);
+    Task<ProyeccionMensualDto> RegistrarProyeccionMensualAsync(string cui, ProyeccionMensualRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<CartaFianzaDto>> GetCartasFianzaAsync(string cui, CancellationToken ct = default);
+    Task<IReadOnlyList<CartaFianzaDto>> UpdateCartasFianzaAsync(string cui, IReadOnlyDictionary<string, DateOnly> updates, CancellationToken ct = default);
+    Task<IReadOnlyList<ValorizacionDto>> GetValorizacionesAsync(string cui, CancellationToken ct = default);
 }
 
 public interface IRiesgoService
@@ -97,6 +106,7 @@ public interface ISincronizacionService
 {
     Task<IReadOnlyList<LoteCargaDto>> GetLotesAsync(CancellationToken ct = default);
     Task<LoteCargaDto> EjecutarSyncAsync(string fuenteCodigo, Stream? csvStream = null, CancellationToken ct = default);
+    Task EnsureSspPortfolioSyncedAsync(CancellationToken ct = default);
 }
 
 public interface IAdminAuditoriaService
@@ -112,15 +122,61 @@ public interface IAdminAuditoriaService
 }
 
 /// <summary>
-/// Servicio de interoperabilidad geoespacial (GIS / OpenLayers / ArcGIS REST) para el visor del PNSR.
-/// Combina la georreferenciación oficial de SSP-MVCS y OGEI-MVCS (portalgis.vivienda.gob.pe)
-/// con la matriz de riesgos 5x5, alertas, presupuesto SIAF y unidades operativas del PNSR.
+/// Filtros y opciones de rendimiento opcionales para GET /api/v1/pnsr/monitoreo.
+/// Todos los campos son opcionales; si no se envían, el endpoint devuelve toda la cartera nacional.
 /// </summary>
-public interface IGisService
+public sealed record PnsrMonitoreoFilter(
+    string? Departamento = null,
+    string? Provincia = null,
+    string? Distrito = null,
+    string? NivelRiesgo = null,
+    string? TipoCompromiso = null,
+    bool? SoloPriorizados = null,
+    bool? SoloConRiesgos = null,
+    bool? SoloConCompromisosPendientes = null,
+    bool? IncluirDetalle = null,
+    bool? SoloActivos = null,
+    bool BypassCache = false);
+
+/// <summary>
+/// Respuesta pre-serializada UTF-8 de GET /api/v1/pnsr/monitoreo con ETag y metadatos de diagnóstico.
+/// </summary>
+public sealed record PnsrMonitoreoRawResult(
+    byte[] JsonBytes,
+    string ETag,
+    string DataSource,
+    DateTimeOffset SspUpdatedAtUtc,
+    int TotalCount,
+    long ElapsedMs);
+
+/// <summary>
+/// Invalidación inmediata en memoria cuando cambian riesgos, priorizados, compromisos o alertas locales.
+/// </summary>
+public interface IPnsrMonitoreoCacheInvalidator
 {
-    Task<GisMapaResumenResponse> GetProyectosRiesgosPuntosAsync(GisFilterQuery filter, CancellationToken ct = default);
-    Task<GeoJsonFeatureCollectionDto> GetProyectosRiesgosGeoJsonAsync(GisFilterQuery filter, CancellationToken ct = default);
-    Task<GisProyectoRiesgoPointDto?> GetProyectoGeorreferenciaByCuiAsync(string cui, bool refreshFromArcGis = false, CancellationToken ct = default);
-    Task<IReadOnlyList<GisProyectoRiesgoPointDto>> FetchCarteraArcGisMvcsAsync(int maxRecords = 500, bool forceRefresh = false, CancellationToken ct = default);
-    GisCapasCatalogoResponse GetCatalogoCapasOficiales();
+    long LocalEnrichmentVersion { get; }
+    void InvalidateLocalEnrichment();
+}
+
+/// <summary>
+/// Servicio de monitoreo nacional (SSP-MVCS) enriquecido con riesgos 5x5, priorización,
+/// compromisos y obras paralizadas (en desarrollo) para el mapa del Perú.
+/// </summary>
+public interface IPnsrMonitoreoService
+{
+    Task<SspApiResponse<IReadOnlyList<JsonObject>>> GetMonitoreoSspEnriquecidoAsync(
+        int tipo = 1,
+        int? idProyecto = null,
+        PnsrMonitoreoFilter? filter = null,
+        CancellationToken ct = default);
+
+    Task<PnsrMonitoreoRawResult> GetMonitoreoSspEnriquecidoRawAsync(
+        int tipo = 1,
+        int? idProyecto = null,
+        PnsrMonitoreoFilter? filter = null,
+        CancellationToken ct = default);
+
+    Task WarmupCarteraNacionalAsync(CancellationToken ct = default);
+
+    Task RefreshCarteraNacionalAsync(int tipo = 1, CancellationToken ct = default);
 }
