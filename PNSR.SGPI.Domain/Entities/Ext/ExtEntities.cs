@@ -111,6 +111,8 @@ public sealed class CacheSspProyecto : AuditableEntity
     public decimal? RitmoSemanal { get; set; }
     public DateOnly? FechaTerminoVigente { get; set; }
     public string? ContratoJson { get; set; }
+    public decimal? Latitud { get; set; }
+    public decimal? Longitud { get; set; }
     public long FuenteId { get; set; }
     public DateOnly FechaCorte { get; set; }
     public long LoteCargaId { get; set; }
@@ -176,4 +178,17 @@ public sealed class StagingCarga : AuditableEntity
 
     public LoteCarga? LoteCarga { get; set; }
     public Fuente? Fuente { get; set; }
+}
+
+/// <summary>
+/// Caché L2 persistente en SQL Server para el snapshot crudo comprimido (GZip)
+/// de la API de monitoreo SSP-MVCS por sección (tipo 1..10).
+/// </summary>
+public sealed class CacheSspMonitoreoRaw
+{
+    public byte TipoSeccion { get; set; }
+    public byte[] PayloadGzip { get; set; } = [];
+    public int TotalRegistros { get; set; }
+    public string HashSha256 { get; set; } = string.Empty;
+    public DateTimeOffset FechaActualizacionUtc { get; set; }
 }

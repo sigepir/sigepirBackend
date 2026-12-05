@@ -12,16 +12,23 @@ public interface IAuditableEntity
 }
 
 /// <summary>
-/// Contrato de eliminación lógica estricta y concurrencia optimista (LI-OTI.001 §3.8).
-/// Ninguna entidad editable puede ser eliminada físicamente.
+/// Contrato de borrado lógico para tablas puente sin versionado ni estado Activo.
 /// </summary>
-public interface ISoftDeletableEntity : IAuditableEntity
+public interface ILogicalDeletable : IAuditableEntity
 {
-    bool Activo { get; set; }
-    int VersionRegistro { get; set; }
     bool Eliminado { get; set; }
     long? UsuarioEliminacion { get; set; }
     DateTimeOffset? FechaEliminacion { get; set; }
+}
+
+/// <summary>
+/// Contrato de eliminación lógica estricta y concurrencia optimista (LI-OTI.001 §3.8).
+/// Ninguna entidad editable puede ser eliminada físicamente.
+/// </summary>
+public interface ISoftDeletableEntity : ILogicalDeletable
+{
+    bool Activo { get; set; }
+    int VersionRegistro { get; set; }
 }
 
 public abstract class AuditableEntity : IAuditableEntity

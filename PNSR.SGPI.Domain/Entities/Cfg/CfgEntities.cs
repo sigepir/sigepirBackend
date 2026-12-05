@@ -260,3 +260,16 @@ public sealed class PlantillaDocumento : SoftDeletableEntity
     public string EstructuraJson { get; set; } = "{}";
     public bool EsVigente { get; set; } = true;
 }
+
+public sealed class CalendarioCorte : SoftDeletableEntity
+{
+    public long CalendarioCorteId { get; set; }
+    public string Codigo { get; set; } = string.Empty;
+    public byte DiaAperturaSemanal { get; set; }
+    public string HoraAperturaSemanal { get; set; } = "08:00";
+    public byte DiaCierreSemanal { get; set; }
+    public string HoraCierreSemanal { get; set; } = "18:00";
+    public byte DiasAntesCierreMes { get; set; }
+    public string HoraCierreMensual { get; set; } = "18:00";
+    public string? FeriadosJson { get; set; }
+}

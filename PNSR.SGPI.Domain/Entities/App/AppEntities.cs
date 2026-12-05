@@ -35,6 +35,8 @@ public sealed class ProyectoGestion : SoftDeletableEntity
     public bool EsMultianualSiguiente { get; set; }
     public long? UsuarioIdResponsable { get; set; }
     public long FuenteIdPrimaria { get; set; }
+    public bool EsSaldoObra { get; set; }
+    public bool EsCarteraPriorizadaMvcs { get; set; }
 
     public Ext.CacheSspProyecto? CacheSsp { get; set; }
     public Sec.UnidadOrganica? UnidadOrganica { get; set; }
@@ -72,6 +74,8 @@ public sealed class ProyectoConsolidadoView
     public string? Provincia { get; set; }
     public string? Distrito { get; set; }
     public string? ZonaGeografica { get; set; }
+    public decimal? Latitud { get; set; }
+    public decimal? Longitud { get; set; }
     public int? Beneficiarios { get; set; }
     public int? Conexiones { get; set; }
     public decimal CostoInversion { get; set; }
@@ -87,9 +91,12 @@ public sealed class ProyectoConsolidadoView
     public decimal? Certificado { get; set; }
     public decimal? Comprometido { get; set; }
     public decimal? Devengado { get; set; }
+    public decimal? Girado { get; set; }
     public string? EstadoSsi { get; set; }
     public string CulminaAnioVigente { get; set; } = string.Empty;
     public bool EsMultianualSiguiente { get; set; }
+    public bool EsSaldoObra { get; set; }
+    public bool EsCarteraPriorizadaMvcs { get; set; }
     public long? UsuarioIdResponsable { get; set; }
     public string? TipoPriorizacion { get; set; }
     public string? MetaPriorizadaDescripcion { get; set; }
@@ -161,12 +168,15 @@ public sealed class SeguimientoSemanal : SoftDeletableEntity
     public ICollection<SeguimientoHito> SeguimientoHitos { get; set; } = new List<SeguimientoHito>();
 }
 
-public sealed class SeguimientoHito : AuditableEntity
+public sealed class SeguimientoHito : AuditableEntity, ILogicalDeletable
 {
     public long SeguimientoHitoId { get; set; }
     public long SeguimientoSemanalId { get; set; }
     public long HitoId { get; set; }
     public bool MarcadoCumplido { get; set; } = true;
+    public bool Eliminado { get; set; }
+    public long? UsuarioEliminacion { get; set; }
+    public DateTimeOffset? FechaEliminacion { get; set; }
 
     public SeguimientoSemanal? SeguimientoSemanal { get; set; }
     public Hito? Hito { get; set; }
@@ -188,7 +198,7 @@ public sealed class Priorizacion : SoftDeletableEntity
 {
     public long PriorizacionId { get; set; }
     public long ProyectoGestionId { get; set; }
-    public string TipoPriorizacion { get; set; } = "Compromiso";
+    public string TipoPriorizacion { get; set; } = "Priorizado";
     public long MetaPriorizadaId { get; set; }
     public DateOnly FechaMeta { get; set; }
     public string Sustento { get; set; } = string.Empty;
@@ -297,10 +307,13 @@ public sealed class Riesgo : SoftDeletableEntity
     public ICollection<PlanAccion> PlanAcciones { get; set; } = new List<PlanAccion>();
 }
 
-public sealed class RiesgoCategoria : AuditableEntity
+public sealed class RiesgoCategoria : AuditableEntity, ILogicalDeletable
 {
     public long RiesgoId { get; set; }
     public long CategoriaRiesgoId { get; set; }
+    public bool Eliminado { get; set; }
+    public long? UsuarioEliminacion { get; set; }
+    public DateTimeOffset? FechaEliminacion { get; set; }
 
     public Riesgo? Riesgo { get; set; }
     public Cfg.CategoriaRiesgo? CategoriaRiesgo { get; set; }
@@ -340,13 +353,16 @@ public sealed class PlanAccion : SoftDeletableEntity
     public ICollection<PlanAccionEvidencia> Evidencias { get; set; } = new List<PlanAccionEvidencia>();
 }
 
-public sealed class PlanAccionEvidencia : AuditableEntity
+public sealed class PlanAccionEvidencia : AuditableEntity, ILogicalDeletable
 {
     public long PlanAccionEvidenciaId { get; set; }
     public long PlanAccionId { get; set; }
     public long ArchivoId { get; set; }
     public string? Comentario { get; set; }
     public long UsuarioId { get; set; }
+    public bool Eliminado { get; set; }
+    public long? UsuarioEliminacion { get; set; }
+    public DateTimeOffset? FechaEliminacion { get; set; }
 
     public PlanAccion? PlanAccion { get; set; }
     public Archivo? Archivo { get; set; }
@@ -375,6 +391,7 @@ public sealed class Compromiso : SoftDeletableEntity
     public long CompromisoId { get; set; }
     public string Codigo { get; set; } = string.Empty;
     public long ProyectoGestionId { get; set; }
+    public string TipoCompromiso { get; set; } = "Compromiso";
     public string Problema { get; set; } = string.Empty;
     public string Decision { get; set; } = string.Empty;
     public string ResponsableTexto { get; set; } = string.Empty;
@@ -402,12 +419,15 @@ public sealed class CompromisoHistorial : AuditableEntity
     public Sec.Usuario? Usuario { get; set; }
 }
 
-public sealed class CompromisoEvidencia : AuditableEntity
+public sealed class CompromisoEvidencia : AuditableEntity, ILogicalDeletable
 {
     public long CompromisoEvidenciaId { get; set; }
     public long CompromisoId { get; set; }
     public long ArchivoId { get; set; }
     public long UsuarioId { get; set; }
+    public bool Eliminado { get; set; }
+    public long? UsuarioEliminacion { get; set; }
+    public DateTimeOffset? FechaEliminacion { get; set; }
 
     public Compromiso? Compromiso { get; set; }
     public Archivo? Archivo { get; set; }
@@ -501,4 +521,65 @@ public sealed class Exportacion : AuditableEntity
     public Cfg.FormatoReporte? FormatoReporte { get; set; }
     public Sec.UnidadOrganica? UnidadOrganica { get; set; }
     public Sec.Usuario? Usuario { get; set; }
+}
+
+public sealed class CorteCerrado : AuditableEntity
+{
+    public long CorteCerradoId { get; set; }
+    public string TipoCorte { get; set; } = "SEMANAL";
+    public string PeriodoClave { get; set; } = string.Empty;
+    public DateTimeOffset FechaApertura { get; set; }
+    public DateTimeOffset FechaCierre { get; set; }
+    public bool CerradoAutomatico { get; set; } = true;
+}
+
+public sealed class ProyeccionMensual : SoftDeletableEntity
+{
+    public long ProyeccionMensualId { get; set; }
+    public long ProyectoGestionId { get; set; }
+    public string AnioMes { get; set; } = string.Empty;
+    public decimal? AvanceFisicoEsperado { get; set; }
+    public decimal DevengadoProyectado { get; set; }
+    public DateOnly FechaRegistro { get; set; }
+
+    public ProyectoGestion? ProyectoGestion { get; set; }
+    public ICollection<ProyeccionMensualSemana> Semanas { get; set; } = new List<ProyeccionMensualSemana>();
+}
+
+public sealed class ProyeccionMensualSemana : AuditableEntity
+{
+    public long ProyeccionSemanaId { get; set; }
+    public long ProyeccionMensualId { get; set; }
+    public DateOnly FechaCorteSemanal { get; set; }
+    public decimal? AvanceFisicoEsperado { get; set; }
+    public string HitoActividadClave { get; set; } = string.Empty;
+    public byte OrdenSemana { get; set; }
+
+    public ProyeccionMensual? ProyeccionMensual { get; set; }
+}
+
+public sealed class CartaFianza : SoftDeletableEntity
+{
+    public long CartaFianzaId { get; set; }
+    public long ProyectoGestionId { get; set; }
+    public string TipoCartaFianza { get; set; } = string.Empty;
+    public string OrigenGarantia { get; set; } = string.Empty;
+    public string EmpresaEmisora { get; set; } = string.Empty;
+    public decimal Monto { get; set; }
+    public DateOnly FechaVencimiento { get; set; }
+
+    public ProyectoGestion? ProyectoGestion { get; set; }
+}
+
+public sealed class Valorizacion : SoftDeletableEntity
+{
+    public long ValorizacionId { get; set; }
+    public long ProyectoGestionId { get; set; }
+    public int NumeroValorizacion { get; set; }
+    public string PeriodoEtiqueta { get; set; } = string.Empty;
+    public decimal Monto { get; set; }
+    public string EstadoValorizacion { get; set; } = "EN_TRAMITE";
+    public DateOnly? FechaPago { get; set; }
+
+    public ProyectoGestion? ProyectoGestion { get; set; }
 }

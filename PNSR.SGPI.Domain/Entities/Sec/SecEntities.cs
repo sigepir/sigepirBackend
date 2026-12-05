@@ -102,6 +102,8 @@ public sealed class UsuarioUnidad : SoftDeletableEntity
     public long UnidadOrganicaId { get; set; }
     public string Alcance { get; set; } = "UNIDAD";
     public bool PuedeValidar { get; set; }
+    public DateOnly? FechaFinVigencia { get; set; }
+    public bool EsSoloLectura { get; set; }
 
     public Usuario? Usuario { get; set; }
     public UnidadOrganica? UnidadOrganica { get; set; }
