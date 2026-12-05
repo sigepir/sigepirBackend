@@ -452,6 +452,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_RiesgoSugerencias_Es
     CREATE NONCLUSTERED INDEX [IDX_RiesgoSugerencias_EscalaImpactoId_NC] ON [App].[RiesgoSugerencias]([EscalaImpactoId]) WITH (FILLFACTOR = 80);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Compromisos_ProyectoEstadoFecha_NC' AND object_id = OBJECT_ID(N'[App].[Compromisos]'))
     CREATE NONCLUSTERED INDEX [IDX_Compromisos_ProyectoEstadoFecha_NC] ON [App].[Compromisos]([ProyectoGestionId], [EstadoCompromiso], [FechaCompromiso]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Compromisos_TipoEstadoFecha_NC' AND object_id = OBJECT_ID(N'[App].[Compromisos]'))
+    CREATE NONCLUSTERED INDEX [IDX_Compromisos_TipoEstadoFecha_NC] ON [App].[Compromisos]([TipoCompromiso], [EstadoCompromiso], [FechaCompromiso]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Compromisos_UsuarioId_NC' AND object_id = OBJECT_ID(N'[App].[Compromisos]'))
     CREATE NONCLUSTERED INDEX [IDX_Compromisos_UsuarioId_NC] ON [App].[Compromisos]([UsuarioId]) WITH (FILLFACTOR = 80);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_CompromisoHistoriales_CompromisoId_NC' AND object_id = OBJECT_ID(N'[App].[CompromisoHistoriales]'))
@@ -510,6 +512,74 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_AccesosDenegados_Usu
     CREATE NONCLUSTERED INDEX [IDX_AccesosDenegados_UsuarioId_NC] ON [Aud].[AccesosDenegados]([UsuarioId], [FechaCreacion] DESC) WITH (FILLFACTOR = 80);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_CartasFianza_ProyectoVencimiento_NC' AND object_id = OBJECT_ID(N'[App].[CartasFianza]'))
     CREATE NONCLUSTERED INDEX [IDX_CartasFianza_ProyectoVencimiento_NC] ON [App].[CartasFianza]([ProyectoGestionId], [FechaVencimiento]) WITH (FILLFACTOR = 80);
+
+-- Indices unicos filtrados (soft-delete)
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Priorizaciones_ProyectoGestionId' AND object_id = OBJECT_ID(N'[App].[Priorizaciones]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_Priorizaciones_ProyectoGestionId] ON [App].[Priorizaciones]([ProyectoGestionId]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_ProyeccionesMensuales_ProyectoMes' AND object_id = OBJECT_ID(N'[App].[ProyeccionesMensuales]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_ProyeccionesMensuales_ProyectoMes] ON [App].[ProyeccionesMensuales]([ProyectoGestionId], [AnioMes]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Valorizaciones_ProyectoNum' AND object_id = OBJECT_ID(N'[App].[Valorizaciones]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_Valorizaciones_ProyectoNum] ON [App].[Valorizaciones]([ProyectoGestionId], [NumeroValorizacion]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_ProyeccionesFinancieras_Periodo' AND object_id = OBJECT_ID(N'[App].[ProyeccionesFinancieras]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_ProyeccionesFinancieras_Periodo] ON [App].[ProyeccionesFinancieras]([ProyectoGestionId], [Anio], [Mes]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_SeguimientosSemanales_ProyectoFechaCorte' AND object_id = OBJECT_ID(N'[App].[SeguimientosSemanales]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_SeguimientosSemanales_ProyectoFechaCorte] ON [App].[SeguimientosSemanales]([ProyectoGestionId], [FechaCorte]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Hitos_ProyectoCodigo' AND object_id = OBJECT_ID(N'[App].[Hitos]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_Hitos_ProyectoCodigo] ON [App].[Hitos]([ProyectoGestionId], [CodigoHito]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_SeguimientoHitos_SeguimientoHito' AND object_id = OBJECT_ID(N'[App].[SeguimientoHitos]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_SeguimientoHitos_SeguimientoHito] ON [App].[SeguimientoHitos]([SeguimientoSemanalId], [HitoId]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_PlanAccionEvidencias_PlanArchivo' AND object_id = OBJECT_ID(N'[App].[PlanAccionEvidencias]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_PlanAccionEvidencias_PlanArchivo] ON [App].[PlanAccionEvidencias]([PlanAccionId], [ArchivoId]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_CompromisoEvidencias_CompromisoArchivo' AND object_id = OBJECT_ID(N'[App].[CompromisoEvidencias]'))
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_CompromisoEvidencias_CompromisoArchivo] ON [App].[CompromisoEvidencias]([CompromisoId], [ArchivoId]) WHERE [Eliminado] = 'N' WITH (FILLFACTOR = 80);
+
+-- Indices no filtrados para cobertura de FKs
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_ProyeccionMensualSemanas_ProyeccionMensualId_NC' AND object_id = OBJECT_ID(N'[App].[ProyeccionMensualSemanas]'))
+    CREATE NONCLUSTERED INDEX [IDX_ProyeccionMensualSemanas_ProyeccionMensualId_NC] ON [App].[ProyeccionMensualSemanas]([ProyeccionMensualId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Alertas_ProyectoGestionId_NC' AND object_id = OBJECT_ID(N'[App].[Alertas]'))
+    CREATE NONCLUSTERED INDEX [IDX_Alertas_ProyectoGestionId_NC] ON [App].[Alertas]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_ContrastesFuente_EstadoConciliacionId_NC' AND object_id = OBJECT_ID(N'[App].[ContrastesFuente]'))
+    CREATE NONCLUSTERED INDEX [IDX_ContrastesFuente_EstadoConciliacionId_NC] ON [App].[ContrastesFuente]([EstadoConciliacionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Riesgos_EstadoRiesgoId_NC' AND object_id = OBJECT_ID(N'[App].[Riesgos]'))
+    CREATE NONCLUSTERED INDEX [IDX_Riesgos_EstadoRiesgoId_NC] ON [App].[Riesgos]([EstadoRiesgoId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Usuarios_UnidadOrganicaId_FK' AND object_id = OBJECT_ID(N'[Sec].[Usuarios]'))
+    CREATE NONCLUSTERED INDEX [IDX_Usuarios_UnidadOrganicaId_FK] ON [Sec].[Usuarios]([UnidadOrganicaId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_UsuarioRoles_RolId_FK' AND object_id = OBJECT_ID(N'[Sec].[UsuarioRoles]'))
+    CREATE NONCLUSTERED INDEX [IDX_UsuarioRoles_RolId_FK] ON [Sec].[UsuarioRoles]([RolId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_ProyectoGestiones_UnidadOrganicaId_FK' AND object_id = OBJECT_ID(N'[App].[ProyectoGestiones]'))
+    CREATE NONCLUSTERED INDEX [IDX_ProyectoGestiones_UnidadOrganicaId_FK] ON [App].[ProyectoGestiones]([UnidadOrganicaId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_ProyectoGestiones_UsuarioIdResponsable_FK' AND object_id = OBJECT_ID(N'[App].[ProyectoGestiones]'))
+    CREATE NONCLUSTERED INDEX [IDX_ProyectoGestiones_UsuarioIdResponsable_FK] ON [App].[ProyectoGestiones]([UsuarioIdResponsable]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_AnticipacionesAlerta_UnidadOrganicaId_FK' AND object_id = OBJECT_ID(N'[Cfg].[AnticipacionesAlerta]'))
+    CREATE NONCLUSTERED INDEX [IDX_AnticipacionesAlerta_UnidadOrganicaId_FK] ON [Cfg].[AnticipacionesAlerta]([UnidadOrganicaId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_AnticipacionesAlerta_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[Cfg].[AnticipacionesAlerta]'))
+    CREATE NONCLUSTERED INDEX [IDX_AnticipacionesAlerta_ProyectoGestionId_FK] ON [Cfg].[AnticipacionesAlerta]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Riesgos_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[App].[Riesgos]'))
+    CREATE NONCLUSTERED INDEX [IDX_Riesgos_ProyectoGestionId_FK] ON [App].[Riesgos]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Riesgos_NivelRiesgoId_FK' AND object_id = OBJECT_ID(N'[App].[Riesgos]'))
+    CREATE NONCLUSTERED INDEX [IDX_Riesgos_NivelRiesgoId_FK] ON [App].[Riesgos]([NivelRiesgoId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_PlanAcciones_RiesgoId_FK' AND object_id = OBJECT_ID(N'[App].[PlanAcciones]'))
+    CREATE NONCLUSTERED INDEX [IDX_PlanAcciones_RiesgoId_FK] ON [App].[PlanAcciones]([RiesgoId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Compromisos_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[App].[Compromisos]'))
+    CREATE NONCLUSTERED INDEX [IDX_Compromisos_ProyectoGestionId_FK] ON [App].[Compromisos]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Priorizaciones_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[App].[Priorizaciones]'))
+    CREATE NONCLUSTERED INDEX [IDX_Priorizaciones_ProyectoGestionId_FK] ON [App].[Priorizaciones]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_ProyeccionesMensuales_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[App].[ProyeccionesMensuales]'))
+    CREATE NONCLUSTERED INDEX [IDX_ProyeccionesMensuales_ProyectoGestionId_FK] ON [App].[ProyeccionesMensuales]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Valorizaciones_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[App].[Valorizaciones]'))
+    CREATE NONCLUSTERED INDEX [IDX_Valorizaciones_ProyectoGestionId_FK] ON [App].[Valorizaciones]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_ProyeccionesFinancieras_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[App].[ProyeccionesFinancieras]'))
+    CREATE NONCLUSTERED INDEX [IDX_ProyeccionesFinancieras_ProyectoGestionId_FK] ON [App].[ProyeccionesFinancieras]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_SeguimientosSemanales_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[App].[SeguimientosSemanales]'))
+    CREATE NONCLUSTERED INDEX [IDX_SeguimientosSemanales_ProyectoGestionId_FK] ON [App].[SeguimientosSemanales]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_Hitos_ProyectoGestionId_FK' AND object_id = OBJECT_ID(N'[App].[Hitos]'))
+    CREATE NONCLUSTERED INDEX [IDX_Hitos_ProyectoGestionId_FK] ON [App].[Hitos]([ProyectoGestionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_SeguimientoHitos_SeguimientoSemanalId_FK' AND object_id = OBJECT_ID(N'[App].[SeguimientoHitos]'))
+    CREATE NONCLUSTERED INDEX [IDX_SeguimientoHitos_SeguimientoSemanalId_FK] ON [App].[SeguimientoHitos]([SeguimientoSemanalId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_PlanAccionEvidencias_PlanAccionId_FK' AND object_id = OBJECT_ID(N'[App].[PlanAccionEvidencias]'))
+    CREATE NONCLUSTERED INDEX [IDX_PlanAccionEvidencias_PlanAccionId_FK] ON [App].[PlanAccionEvidencias]([PlanAccionId]) WITH (FILLFACTOR = 80);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IDX_CompromisoEvidencias_CompromisoId_FK' AND object_id = OBJECT_ID(N'[App].[CompromisoEvidencias]'))
+    CREATE NONCLUSTERED INDEX [IDX_CompromisoEvidencias_CompromisoId_FK] ON [App].[CompromisoEvidencias]([CompromisoId]) WITH (FILLFACTOR = 80);
 GO
 
 -- View
@@ -534,6 +604,8 @@ SELECT
     ub.[Provincia],
     ub.[Distrito],
     ub.[ZonaGeografica],
+    csp.[Latitud],
+    csp.[Longitud],
     csp.[Beneficiarios],
     csp.[Conexiones],
     csp.[CostoInversion],
@@ -549,9 +621,12 @@ SELECT
     cmp.[Certificado],
     cmp.[Comprometido],
     cmp.[Devengado],
+    cmp.[Girado],
     cmp.[EstadoSsi],
     pg.[CulminaAnioVigente],
     pg.[EsMultianualSiguiente],
+    pg.[EsSaldoObra],
+    pg.[EsCarteraPriorizadaMvcs],
     pg.[UsuarioIdResponsable],
     pr.[TipoPriorizacion],
     mp.[Descripcion]           AS [MetaPriorizadaDescripcion],
@@ -575,7 +650,7 @@ LEFT JOIN [Cfg].[MetasPriorizadas] AS mp
     ON mp.[MetaPriorizadaId] = pr.[MetaPriorizadaId]
 OUTER APPLY (
     SELECT TOP (1)
-        m.[Anio], m.[Pia], m.[Pim], m.[Certificado], m.[Comprometido], m.[Devengado], m.[EstadoSsi]
+        m.[Anio], m.[Pia], m.[Pim], m.[Certificado], m.[Comprometido], m.[Devengado], m.[Girado], m.[EstadoSsi]
     FROM [Ext].[CacheMefPresupuestos] AS m
     WHERE m.[Cui] = pg.[Cui] AND m.[Mes] = 0
     ORDER BY m.[Anio] DESC, m.[FechaCorte] DESC

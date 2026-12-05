@@ -8,6 +8,7 @@ SET XACT_ABORT ON;
 SET NOCOUNT ON;
 GO
 
+BEGIN TRY
 BEGIN TRANSACTION;
 
 -- 1. TABLAS MAESTRAS NORMALIZADAS ([Cfg].*) — MAYUSCULA SIN ACENTOS (LI-OTI.001)
@@ -71,7 +72,7 @@ WHEN NOT MATCHED THEN
 
 MERGE [Cfg].[CategoriasRiesgo] AS tgt
 USING (VALUES
-    ('DISENO',             N'DISENIO',                  10),
+    ('DISENO',             N'DISENO',                   10),
     ('CLIMATOLOGICOS',     N'CLIMATOLOGICOS',           20),
     ('SOCIALES',           N'SOCIALES',                 30),
     ('LEGALES_CONTRAT',    N'LEGALES Y CONTRACTUALES',  40),
@@ -89,6 +90,10 @@ USING (VALUES
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
+
+UPDATE [Cfg].[CategoriasRiesgo]
+SET [Descripcion] = N'DISENO'
+WHERE [Codigo] = 'DISENO' AND [Descripcion] <> N'DISENO';
 
 MERGE [Cfg].[EscalasProbabilidad] AS tgt
 USING (VALUES
@@ -476,32 +481,21 @@ MERGE [Sec].[Usuarios] AS tgt
 USING (
     SELECT v.[CodigoExterno], v.[Correo], v.[NombreCompleto], v.[Cargo], uo.[UnidadOrganicaId], v.[Subunidad], v.[EsValidador], v.[OcultoSelector]
     FROM (VALUES
-        ('ana',   N'atorres@vivienda.gob.pe',     N'Ana Torres',          N'Especialista de seguimiento', 'UTP',            N'Sub Unidad de Ejecución de Proyectos', 'N', 'N'),
-        ('luis',  N'lquispe@vivienda.gob.pe',     N'Luis Quispe',         N'Coordinador',                 'UTP',            N'Sub Unidad de Estudios',               'S', 'N'),
-        ('marco', N'mhuaman@vivienda.gob.pe',     N'Marco Huamán',        N'Especialista técnico',        'PIASAR',         N'UGP PIASAR',                           'N', 'N'),
-        ('jorge', N'jsalas@vivienda.gob.pe',      N'Jorge Salas',         N'Coordinador',                 'PIASAR',         N'UGP PIASAR',                           'S', 'N'),
-        ('rosa',  N'rvilchez@vivienda.gob.pe',    N'Rosa Vílchez',        N'Coordinadora',                'AMAZONIA_RURAL', N'UGP Amazonía Rural',                   'S', 'N'),
-        ('carla', N'cmendoza@vivienda.gob.pe',    N'Carla Mendoza',       N'Analista de seguimiento',     'UPP',            N'Sub Unidad de Seguimiento y Evaluación','N', 'N'),
-        ('de',    N'de@vivienda.gob.pe',          N'Dirección Ejecutiva', N'Despacho',                    'DE',             N'Dirección Ejecutiva',                  'N', 'N'),
-        ('admin', N'admin.sscpi@vivienda.gob.pe', N'Administrador TI',    N'Administrador del Sistema',   'UPP',            N'Oficina de Tecnologías de Información','N', 'S')
+        ('admin', N'admin.sscpi@vivienda.gob.pe', N'Administrador TI', N'Administrador del Sistema', 'UPP', N'Oficina de Tecnologías de Información', 'N', 'S')
     ) AS v([CodigoExterno],[Correo],[NombreCompleto],[Cargo],[UoCod],[Subunidad],[EsValidador],[OcultoSelector])
     INNER JOIN [Sec].[UnidadesOrganicas] AS uo ON uo.[Codigo] = v.[UoCod]
 ) AS src
 ON tgt.[Correo] = src.[Correo]
 WHEN NOT MATCHED THEN
-    INSERT ([CodigoExterno],[Correo],[NombreCompleto],[Cargo],[UnidadOrganicaId],[Subunidad],[EsValidador],[OcultoSelector])
-    VALUES (src.[CodigoExterno],src.[Correo],src.[NombreCompleto],src.[Cargo],src.[UnidadOrganicaId],src.[Subunidad],src.[EsValidador],src.[OcultoSelector]);
+    INSERT ([CodigoExterno],[Correo],[NombreCompleto],[Cargo],[UnidadOrganicaId],[Subunidad],[EsValidador],[OcultoSelector],[HashContrasena])
+    VALUES (src.[CodigoExterno],src.[Correo],src.[NombreCompleto],src.[Cargo],src.[UnidadOrganicaId],src.[Subunidad],src.[EsValidador],src.[OcultoSelector],NULL);
 
 MERGE [Sec].[UsuarioRoles] AS tgt
 USING (
     SELECT u.[UsuarioId], r.[RolId]
-    FROM (VALUES
-        ('ana','REGISTRADOR'), ('marco','REGISTRADOR'),
-        ('luis','COORDINADOR_VALIDADOR'), ('jorge','COORDINADOR_VALIDADOR'), ('rosa','COORDINADOR_VALIDADOR'),
-        ('carla','ANALISTA_UPP'), ('de','DIRECCION_EJECUTIVA'), ('admin','ADMINISTRADOR')
-    ) AS v([UCod],[RCod])
-    INNER JOIN [Sec].[Usuarios] AS u ON u.[CodigoExterno] = v.[UCod]
-    INNER JOIN [Sec].[Roles] AS r ON r.[Codigo] = v.[RCod]
+    FROM [Sec].[Usuarios] AS u
+    INNER JOIN [Sec].[Roles] AS r ON r.[Codigo] = 'ADMINISTRADOR'
+    WHERE u.[Correo] = N'admin.sscpi@vivienda.gob.pe'
 ) AS src
 ON tgt.[UsuarioId] = src.[UsuarioId] AND tgt.[RolId] = src.[RolId]
 WHEN NOT MATCHED THEN
@@ -509,12 +503,9 @@ WHEN NOT MATCHED THEN
 
 MERGE [Sec].[UsuarioUnidades] AS tgt
 USING (
-    SELECT u.[UsuarioId], u.[UnidadOrganicaId],
-           CASE WHEN r.[Codigo] IN ('ANALISTA_UPP','DIRECCION_EJECUTIVA','ADMINISTRADOR') THEN 'TODO' ELSE 'UNIDAD' END AS [Alcance],
-           u.[EsValidador] AS [PuedeValidar]
+    SELECT u.[UsuarioId], u.[UnidadOrganicaId], 'TODO' AS [Alcance], 'N' AS [PuedeValidar]
     FROM [Sec].[Usuarios] AS u
-    INNER JOIN [Sec].[UsuarioRoles] AS ur ON ur.[UsuarioId] = u.[UsuarioId]
-    INNER JOIN [Sec].[Roles] AS r ON r.[RolId] = ur.[RolId]
+    WHERE u.[Correo] = N'admin.sscpi@vivienda.gob.pe'
 ) AS src
 ON tgt.[UsuarioId] = src.[UsuarioId] AND tgt.[UnidadOrganicaId] = src.[UnidadOrganicaId]
 WHEN NOT MATCHED THEN
@@ -545,8 +536,8 @@ WHEN NOT MATCHED THEN
 
 MERGE [Cfg].[Parametros] AS tgt
 USING (VALUES
-    ('sistema.fecha_corte',                            N'2026-11-17',                                                'DATE',    'GLOBAL', N'Fecha de corte efectiva del sistema (actualizada por ultimo lote exitoso)'),
-    ('sistema.anio_fiscal_vigente',                    N'2026',                                                      'INTEGER', 'GLOBAL', N'Anio fiscal vigente para proyecciones al 31/12'),
+    ('sistema.fecha_corte',                            CONVERT(NVARCHAR(10), CAST(SYSDATETIMEOFFSET() AS DATE), 23), 'DATE',    'GLOBAL', N'Fecha de corte efectiva del sistema (actualizada por ultimo lote exitoso)'),
+    ('sistema.anio_fiscal_vigente',                    CAST(YEAR(SYSDATETIMEOFFSET()) AS NVARCHAR(10)),              'INTEGER', 'GLOBAL', N'Anio fiscal vigente para proyecciones al 31/12'),
     ('institucion.ministerio',                         N'Ministerio de Vivienda, Construcción y Saneamiento',        'STRING',  'GLOBAL', N'Nombre oficial del ministerio'),
     ('institucion.programa',                           N'Programa Nacional de Saneamiento Rural',                    'STRING',  'GLOBAL', N'Nombre oficial del programa'),
     ('institucion.direccion',                          N'Av. República de Panamá 3650, San Isidro · Lima, Perú',     'STRING',  'GLOBAL', N'Direccion institucional para pie de pagina'),
@@ -586,28 +577,23 @@ MERGE [Ext].[Fuentes] AS tgt
 USING (
     SELECT v.[Codigo], v.[Nombre], v.[EntidadEmisora], mf.[MecanismoFuenteId], v.[UrlReferencia], v.[PrioridadGeneral]
     FROM (VALUES
-        ('SSP',          N'Sistema de Seguimiento de Proyectos',      N'MVCS / PNSR',            'API_REST',            'https://monitoreo.vivienda.gob.pe/api/v1',   1),
-        ('SSI_MEF',      N'Datos Abiertos MEF / Consulta Amigable',   N'Ministerio de Economía', 'DATOS_ABIERTOS_CKAN', 'https://api.datosabiertos.mef.gob.pe',       2),
-        ('INVIERTE_PE',  N'Banco de Inversiones / Formato 12-B (MEF)',N'Ministerio de Economía', 'DATOS_ABIERTOS_CKAN', 'https://datosabiertos.mef.gob.pe',           3),
-        ('SEACE_OECE',   N'Portal de Contrataciones Abiertas (OCDS)', N'OECE',                   'ARCHIVO_PERIODICO',   'https://contratacionesabiertas.oece.gob.pe', 4),
-        ('PNSR_CAPTURA', N'Captura Semanal y Gestión Propia SSCPI',   N'PNSR',                   'CAPTURA_PROPIA',      NULL,                                         5)
+        ('SSP',          N'Sistema de Seguimiento de Proyectos',      N'MVCS / PNSR',            'API_REST',            'https://monitoreo.vivienda.gob.pe/api/v1',          1),
+        ('SSI_MEF',      N'Sistema de Seguimiento de Inversiones MEF',N'Ministerio de Economía', 'API_REST',            'https://ofi5.mef.gob.pe/invierteWS/',               2),
+        ('INVIERTE_PE',  N'Banco de Inversiones / Formato 12-B (MEF)',N'Ministerio de Economía', 'API_REST',            'https://ofi5.mef.gob.pe/invierteWS/Ssi/',           3),
+        ('SEACE_OECE',   N'Portal de Contrataciones Abiertas (OCDS)', N'OECE',                   'API_REST',            'https://contratacionesabiertas.oece.gob.pe/api/v1', 4),
+        ('PNSR_CAPTURA', N'Captura Semanal y Gestión Propia SSCPI',   N'PNSR',                   'CAPTURA_PROPIA',      NULL,                                                5)
     ) AS v([Codigo],[Nombre],[EntidadEmisora],[MecCod],[UrlReferencia],[PrioridadGeneral])
     INNER JOIN [Cfg].[MecanismosFuente] AS mf ON mf.[Codigo] = v.[MecCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
-WHEN MATCHED AND tgt.[UrlReferencia] IS NULL AND src.[UrlReferencia] IS NOT NULL THEN
-    UPDATE SET [UrlReferencia] = src.[UrlReferencia]
+WHEN MATCHED AND ISNULL(tgt.[UrlReferencia], N'') <> ISNULL(src.[UrlReferencia], N'') THEN
+    UPDATE SET [UrlReferencia] = src.[UrlReferencia], [MecanismoFuenteId] = src.[MecanismoFuenteId]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Nombre],[EntidadEmisora],[MecanismoFuenteId],[UrlReferencia],[PrioridadGeneral])
     VALUES (src.[Codigo],src.[Nombre],src.[EntidadEmisora],src.[MecanismoFuenteId],src.[UrlReferencia],src.[PrioridadGeneral]);
 
 
--- 4. CONTRASENA INICIAL PBKDF2-SHA256 PARA USUARIOS SEMBRADOS (Clave: Pnsr#2026Ok!)
---    Y PLANTILLAS VIGENTES DE AYUDA MEMORIA ([Cfg].[PlantillasDocumento])
-UPDATE [Sec].[Usuarios]
-SET [HashContrasena] = 'PBKDF2$100000$jKLkCjAPpRbISyhAOjr0Og==$o3Qffr36VxyERYOw0hqp6/Qs+aMfdtyw4muxJXL8NHM='
-WHERE [HashContrasena] IS NULL OR [HashContrasena] = '';
-
+-- 4. PLANTILLAS VIGENTES DE AYUDA MEMORIA ([Cfg].[PlantillasDocumento])
 MERGE [Cfg].[PlantillasDocumento] AS tgt
 USING (VALUES
     ('AME', N'Plantilla Ayuda Memoria Ejecutiva PNSR',   1, N'{"secciones":["resumen","avance","presupuesto","hitos","riesgos"]}', 'S'),
@@ -618,20 +604,20 @@ WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Nombre],[VersionDocumento],[EstructuraJson],[EsVigente])
     VALUES (src.[Codigo],src.[Nombre],src.[VersionDocumento],src.[EstructuraJson],src.[EsVigente]);
 
-COMMIT TRANSACTION;
-GO
-
--- 5. SEMILLAS V12 - ROLES JEFE/CONSULTA, PERMISOS ADMIN/CORTES, MENU ADMIN,
---    CALENDARIO DE CORTES Y UMBRAL DE OBRA ATRASADA (D.S. 009-2025-EF)
-
+-- 5. ROLES V12, PERMISOS ADMIN/CORTES, MENU ADMIN Y CALENDARIO DE CORTES
 MERGE [Sec].[Roles] AS tgt
-USING (VALUES
-    ('JEFE_UNIDAD', N'JEFE DE UNIDAD',    N'Supervisa alertas, atrasos, planes de accion y reportes de su unidad operativa'),
-    ('CONSULTA',    N'USUARIO CONSULTA',  N'Acceso de solo lectura a los proyectos de su alcance sin descargas')
-) AS src([Codigo],[Nombre],[Descripcion])
+USING (
+    SELECT v.[Codigo], v.[CodigoFront], v.[Nombre], v.[Descripcion], v.[AlcanceDefecto], pc.[PoliticaContrasenaId]
+    FROM (VALUES
+        ('JEFE_UNIDAD', 'jefe', N'JEFE DE UNIDAD',   N'Supervisa alertas, atrasos, planes de accion y reportes de su unidad operativa', 'UNIDAD', 'ESTANDAR'),
+        ('CONSULTA',    'con',  N'USUARIO CONSULTA', N'Acceso de solo lectura a los proyectos de su alcance sin descargas',               'TODO',   'ESTANDAR')
+    ) AS v([Codigo],[CodigoFront],[Nombre],[Descripcion],[AlcanceDefecto],[PolCod])
+    INNER JOIN [Sec].[PoliticasContrasena] AS pc ON pc.[Codigo] = v.[PolCod]
+) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
-    INSERT ([Codigo],[Nombre],[Descripcion]) VALUES (src.[Codigo],src.[Nombre],src.[Descripcion]);
+    INSERT ([Codigo],[CodigoFront],[Nombre],[Descripcion],[AlcanceDefecto],[PoliticaContrasenaId])
+    VALUES (src.[Codigo],src.[CodigoFront],src.[Nombre],src.[Descripcion],src.[AlcanceDefecto],src.[PoliticaContrasenaId]);
 
 MERGE [Sec].[Permisos] AS tgt
 USING (VALUES
@@ -700,4 +686,11 @@ BEGIN
         INSERT ([Codigo],[DiaAperturaSemanal],[HoraAperturaSemanal],[DiaCierreSemanal],[HoraCierreSemanal],[DiasAntesCierreMes],[HoraCierreMensual],[FeriadosJson])
         VALUES (src.[Codigo],src.[DiaAperturaSemanal],src.[HoraAperturaSemanal],src.[DiaCierreSemanal],src.[HoraCierreSemanal],src.[DiasAntesCierreMes],src.[HoraCierreMensual],src.[FeriadosJson]);
 END;
+
+COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
 GO

@@ -1,22 +1,74 @@
-/*******************************************************************************
-* MVCS - PROGRAMA NACIONAL DE SANEAMIENTO RURAL (PNSR)
-* OFICINA DE TECNOLOGIAS DE LA INFORMACION (OTI) / OGEI
-* NOMBRE: 03-semillas-operativas-demo.sql (Base de Datos: BD_SSCPI)
-* OBJETIVO: Carga idempotente de datos operativos iniciales (Ubigeos, lotes,
-*           caches SSP/MEF/Curva S, ProyectoGestiones, Hitos, Priorizaciones,
-*           Riesgos OECE, Planes de Accion y Compromisos) para entorno local.
-* DESCRIPCION: Ejecutar DESPUES de 01-modelo-datos.sql y 02-semillas-iniciales.sql.
-*******************************************************************************/
-
+-- 07_Seeds_Operativas_Demo.sql | BD_SSCPI | Autor: JBBV | SOLO DESARROLLO
 USE [BD_SSCPI];
 GO
 
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET XACT_ABORT ON;
+SET NOCOUNT ON;
+GO
+
+IF ISNULL(CAST(SESSION_CONTEXT(N'ALLOW_DEMO') AS NVARCHAR(1)), N'N') <> N'S'
+BEGIN
+    RAISERROR(N'Script demo bloqueado. Ejecute EXEC sp_set_session_context N''ALLOW_DEMO'', N''S''; antes de correrlo.', 16, 1);
+    SET NOEXEC ON;
+END;
 GO
 
 BEGIN TRANSACTION;
+
+-- 0. USUARIOS DEMO (Clave dev: Pnsr#2026Ok!)
+MERGE [Sec].[Usuarios] AS tgt
+USING (
+    SELECT v.[CodigoExterno], v.[Correo], v.[NombreCompleto], v.[Cargo], uo.[UnidadOrganicaId], v.[Subunidad], v.[EsValidador], v.[OcultoSelector]
+    FROM (VALUES
+        ('ana',   N'atorres@vivienda.gob.pe',     N'Ana Torres',          N'Especialista de seguimiento', 'UTP',            N'Sub Unidad de Ejecución de Proyectos', 'N', 'N'),
+        ('luis',  N'lquispe@vivienda.gob.pe',     N'Luis Quispe',         N'Coordinador',                 'UTP',            N'Sub Unidad de Estudios',               'S', 'N'),
+        ('marco', N'mhuaman@vivienda.gob.pe',     N'Marco Huamán',        N'Especialista técnico',        'PIASAR',         N'UGP PIASAR',                           'N', 'N'),
+        ('jorge', N'jsalas@vivienda.gob.pe',      N'Jorge Salas',         N'Coordinador',                 'PIASAR',         N'UGP PIASAR',                           'S', 'N'),
+        ('rosa',  N'rvilchez@vivienda.gob.pe',    N'Rosa Vílchez',        N'Coordinadora',                'AMAZONIA_RURAL', N'UGP Amazonía Rural',                   'S', 'N'),
+        ('carla', N'cmendoza@vivienda.gob.pe',    N'Carla Mendoza',       N'Analista de seguimiento',     'UPP',            N'Sub Unidad de Seguimiento y Evaluación','N', 'N'),
+        ('de',    N'de@vivienda.gob.pe',          N'Dirección Ejecutiva', N'Despacho',                    'DE',             N'Dirección Ejecutiva',                  'N', 'N')
+    ) AS v([CodigoExterno],[Correo],[NombreCompleto],[Cargo],[UoCod],[Subunidad],[EsValidador],[OcultoSelector])
+    INNER JOIN [Sec].[UnidadesOrganicas] AS uo ON uo.[Codigo] = v.[UoCod]
+) AS src
+ON tgt.[Correo] = src.[Correo]
+WHEN NOT MATCHED THEN
+    INSERT ([CodigoExterno],[Correo],[NombreCompleto],[Cargo],[UnidadOrganicaId],[Subunidad],[EsValidador],[OcultoSelector])
+    VALUES (src.[CodigoExterno],src.[Correo],src.[NombreCompleto],src.[Cargo],src.[UnidadOrganicaId],src.[Subunidad],src.[EsValidador],src.[OcultoSelector]);
+
+MERGE [Sec].[UsuarioRoles] AS tgt
+USING (
+    SELECT u.[UsuarioId], r.[RolId]
+    FROM (VALUES
+        ('ana','REGISTRADOR'), ('marco','REGISTRADOR'),
+        ('luis','COORDINADOR_VALIDADOR'), ('jorge','COORDINADOR_VALIDADOR'), ('rosa','COORDINADOR_VALIDADOR'),
+        ('carla','ANALISTA_UPP'), ('de','DIRECCION_EJECUTIVA')
+    ) AS v([UCod],[RCod])
+    INNER JOIN [Sec].[Usuarios] AS u ON u.[CodigoExterno] = v.[UCod]
+    INNER JOIN [Sec].[Roles] AS r ON r.[Codigo] = v.[RCod]
+) AS src
+ON tgt.[UsuarioId] = src.[UsuarioId] AND tgt.[RolId] = src.[RolId]
+WHEN NOT MATCHED THEN
+    INSERT ([UsuarioId],[RolId]) VALUES (src.[UsuarioId],src.[RolId]);
+
+MERGE [Sec].[UsuarioUnidades] AS tgt
+USING (
+    SELECT u.[UsuarioId], u.[UnidadOrganicaId],
+           CASE WHEN r.[Codigo] IN ('ANALISTA_UPP','DIRECCION_EJECUTIVA','ADMINISTRADOR') THEN 'TODO' ELSE 'UNIDAD' END AS [Alcance],
+           u.[EsValidador] AS [PuedeValidar]
+    FROM [Sec].[Usuarios] AS u
+    INNER JOIN [Sec].[UsuarioRoles] AS ur ON ur.[UsuarioId] = u.[UsuarioId]
+    INNER JOIN [Sec].[Roles] AS r ON r.[RolId] = ur.[RolId]
+) AS src
+ON tgt.[UsuarioId] = src.[UsuarioId] AND tgt.[UnidadOrganicaId] = src.[UnidadOrganicaId]
+WHEN NOT MATCHED THEN
+    INSERT ([UsuarioId],[UnidadOrganicaId],[Alcance],[PuedeValidar])
+    VALUES (src.[UsuarioId],src.[UnidadOrganicaId],src.[Alcance],src.[PuedeValidar]);
+
+UPDATE [Sec].[Usuarios]
+SET [HashContrasena] = 'PBKDF2$100000$jKLkCjAPpRbISyhAOjr0Og==$o3Qffr36VxyERYOw0hqp6/Qs+aMfdtyw4muxJXL8NHM='
+WHERE [HashContrasena] IS NULL OR [HashContrasena] = '';
 
 -- 1. UBIGEOS INEI
 MERGE [Cfg].[Ubigeos] AS tgt
@@ -151,11 +203,11 @@ DECLARE @AccIncId BIGINT = (SELECT [AccionPriorizacionId] FROM [Cfg].[AccionesPr
 
 MERGE [App].[Priorizaciones] AS tgt
 USING (
-    SELECT pg.[ProyectoGestionId], v.[TipoPriorizacion], @MetaCulminarId AS [MetaPriorizadaId], v.[FechaMeta], v.[Sustento]
+    SELECT pg.[ProyectoGestionId], N'Priorizado' AS [TipoPriorizacion], @MetaCulminarId AS [MetaPriorizadaId], v.[FechaMeta], v.[Sustento]
     FROM (VALUES
-        ('9100101', N'Compromiso',   CAST('2026-12-20' AS DATE), N'Priorizado en sesión de Dirección Ejecutiva N.° 12-2026'),
-        ('9100107', N'Contingencia', CAST('2026-12-28' AS DATE), N'Incorporado como contingencia de ejecución presupuestal Q4')
-    ) AS v([Cui],[TipoPriorizacion],[FechaMeta],[Sustento])
+        ('9100101', CAST('2026-12-20' AS DATE), N'Priorizado en sesión de Dirección Ejecutiva N.° 12-2026'),
+        ('9100107', CAST('2026-12-28' AS DATE), N'Priorizado por seguimiento estratégico Q4')
+    ) AS v([Cui],[FechaMeta],[Sustento])
     INNER JOIN [App].[ProyectoGestiones] AS pg ON pg.[Cui] = v.[Cui]
 ) AS src
 ON tgt.[ProyectoGestionId] = src.[ProyectoGestionId]
@@ -164,7 +216,7 @@ WHEN NOT MATCHED THEN
     VALUES (src.[ProyectoGestionId],src.[TipoPriorizacion],src.[MetaPriorizadaId],src.[FechaMeta],src.[Sustento],'2026-10-01',@UppId);
 
 INSERT INTO [App].[PriorizacionHistoriales] ([ProyectoGestionId],[FechaEvento],[AccionPriorizacionId],[ValorAnterior],[ValorNuevo],[Motivo],[UsuarioId])
-SELECT p.[ProyectoGestionId], '2026-10-01', @AccIncId, NULL, p.[TipoPriorizacion] + N' - CULMINAR LA OBRA', p.[Sustento], @UppId
+SELECT p.[ProyectoGestionId], '2026-10-01', @AccIncId, NULL, N'CULMINAR LA OBRA', p.[Sustento], @UppId
 FROM [App].[Priorizaciones] AS p
 WHERE NOT EXISTS (SELECT 1 FROM [App].[PriorizacionHistoriales] AS h WHERE h.[ProyectoGestionId] = p.[ProyectoGestionId]);
 
@@ -217,12 +269,27 @@ END
 IF NOT EXISTS (SELECT 1 FROM [App].[Compromisos] WHERE [Codigo] = 'C-0001')
 BEGIN
     DECLARE @Pg101C BIGINT = (SELECT [ProyectoGestionId] FROM [App].[ProyectoGestiones] WHERE [Cui] = '9100101');
-    INSERT INTO [App].[Compromisos] ([Codigo],[ProyectoGestionId],[Problema],[Decision],[ResponsableTexto],[FechaCompromiso],[EstadoCompromiso],[FechaRegistro],[UsuarioId])
-    VALUES ('C-0001', @Pg101C, N'Déficit de S/ 380,000 para cierre de valorizaciones Q4', N'UPP gestionará nota modificatoria presupuestal antes del 25/11', N'Sub Unidad de Presupuesto UPP', '2026-11-25', N'En curso', '2026-11-12', @UppId);
+    INSERT INTO [App].[Compromisos] ([Codigo],[ProyectoGestionId],[TipoCompromiso],[Problema],[Decision],[ResponsableTexto],[FechaCompromiso],[EstadoCompromiso],[FechaRegistro],[UsuarioId])
+    VALUES ('C-0001', @Pg101C, N'Compromiso', N'Déficit de S/ 380,000 para cierre de valorizaciones Q4', N'UPP gestionará nota modificatoria presupuestal antes del 25/11', N'Sub Unidad de Presupuesto UPP', '2026-11-25', N'En curso', '2026-11-12', @UppId);
     DECLARE @C1 BIGINT = SCOPE_IDENTITY();
     INSERT INTO [App].[CompromisoHistoriales] ([CompromisoId],[EstadoAnterior],[EstadoNuevo],[Comentario],[UsuarioId])
     VALUES (@C1, NULL, N'En curso', N'Compromiso acordado en comité de seguimiento semanal', @UppId);
 END
 
+IF NOT EXISTS (SELECT 1 FROM [App].[Compromisos] WHERE [Codigo] = 'C-0002')
+BEGIN
+    DECLARE @Pg107C BIGINT = (SELECT [ProyectoGestionId] FROM [App].[ProyectoGestiones] WHERE [Cui] = '9100107');
+    IF @Pg107C IS NOT NULL
+    BEGIN
+        INSERT INTO [App].[Compromisos] ([Codigo],[ProyectoGestionId],[TipoCompromiso],[Problema],[Decision],[ResponsableTexto],[FechaCompromiso],[EstadoCompromiso],[FechaRegistro],[UsuarioId])
+        VALUES ('C-0002', @Pg107C, N'Contingencia', N'Riesgo de retraso en entrega de obra por lluvias', N'Activar plan de contingencia y seguimiento quincenal de meta Q4', N'Coordinación Técnica UTP', '2026-12-28', N'Pendiente', '2026-11-12', @UppId);
+        DECLARE @C2 BIGINT = SCOPE_IDENTITY();
+        INSERT INTO [App].[CompromisoHistoriales] ([CompromisoId],[EstadoAnterior],[EstadoNuevo],[Comentario],[UsuarioId])
+        VALUES (@C2, NULL, N'Pendiente', N'Incorporado como compromiso de contingencia del periodo', @UppId);
+    END
+END
+
 COMMIT TRANSACTION;
+GO
+SET NOEXEC OFF;
 GO

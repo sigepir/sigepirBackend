@@ -31,7 +31,7 @@ BEGIN
         CONSTRAINT [PK_Fuentes] PRIMARY KEY CLUSTERED ([FuenteId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_Fuentes_Codigo] UNIQUE ([Codigo]),
         CONSTRAINT [CK_Fuentes_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Fuentes_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Fuentes_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -57,7 +57,7 @@ BEGIN
         CONSTRAINT [PK_SecretoReferencias] PRIMARY KEY CLUSTERED ([SecretoReferenciaId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_SecretoReferencias_ClaveLogica] UNIQUE ([ClaveLogica]),
         CONSTRAINT [CK_SecretoReferencias_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_SecretoReferencias_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_SecretoReferencias_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -85,7 +85,7 @@ BEGIN
         CONSTRAINT [UK_MapeoCampos_FuenteCampoDestino] UNIQUE ([FuenteId], [CampoOrigen], [TablaDestino], [ColumnaDestino]),
         CONSTRAINT [CK_MapeoCampos_EsObligatorio] CHECK ([EsObligatorio] IN ('S','N')),
         CONSTRAINT [CK_MapeoCampos_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_MapeoCampos_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_MapeoCampos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -114,7 +114,7 @@ BEGIN
         CONSTRAINT [UK_TrabajosSincronizacion_Codigo] UNIQUE ([Codigo]),
         CONSTRAINT [CK_TrabajosSincronizacion_Habilitado] CHECK ([Habilitado] IN ('S','N')),
         CONSTRAINT [CK_TrabajosSincronizacion_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_TrabajosSincronizacion_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_TrabajosSincronizacion_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -185,6 +185,8 @@ BEGIN
         [RitmoSemanal]         DECIMAL(6,3)      NULL,
         [FechaTerminoVigente]  DATE              NULL,
         [ContratoJson]         NVARCHAR(MAX)     NULL,
+        [Latitud]              DECIMAL(9,6)      NULL,
+        [Longitud]             DECIMAL(9,6)      NULL,
         [FuenteId]             BIGINT            NOT NULL,
         [FechaCorte]           DATE              NOT NULL,
         [LoteCargaId]          BIGINT            NOT NULL,
@@ -197,7 +199,9 @@ BEGIN
         CONSTRAINT [CK_CacheSspProyectos_Cui] CHECK (LEN([Cui]) = 7 AND [Cui] NOT LIKE '%[^0-9]%'),
         CONSTRAINT [CK_CacheSspProyectos_AvanceFisicoReal] CHECK ([AvanceFisicoReal] IS NULL OR ([AvanceFisicoReal] >= 0 AND [AvanceFisicoReal] <= 100)),
         CONSTRAINT [CK_CacheSspProyectos_AvanceFisicoProg] CHECK ([AvanceFisicoProg] IS NULL OR ([AvanceFisicoProg] >= 0 AND [AvanceFisicoProg] <= 100)),
-        CONSTRAINT [CK_CacheSspProyectos_ContratoJson] CHECK ([ContratoJson] IS NULL OR ISJSON([ContratoJson]) = 1)
+        CONSTRAINT [CK_CacheSspProyectos_ContratoJson] CHECK ([ContratoJson] IS NULL OR ISJSON([ContratoJson]) = 1),
+        CONSTRAINT [CK_CacheSspProyectos_Latitud] CHECK ([Latitud] IS NULL OR [Latitud] BETWEEN -20 AND 1),
+        CONSTRAINT [CK_CacheSspProyectos_Longitud] CHECK ([Longitud] IS NULL OR [Longitud] BETWEEN -83 AND -68)
     );
 END;
 GO
@@ -277,6 +281,20 @@ BEGIN
 END;
 GO
 
+IF OBJECT_ID(N'[Ext].[CacheSspMonitoreoRaw]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [Ext].[CacheSspMonitoreoRaw] (
+        [TipoSeccion]           TINYINT              NOT NULL,
+        [PayloadGzip]           VARBINARY(MAX)       NOT NULL,
+        [TotalRegistros]        INT                  NOT NULL,
+        [HashSha256]            CHAR(64)             NOT NULL,
+        [FechaActualizacionUtc] DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_CacheSspMonitoreoRaw_Fecha] DEFAULT (SYSDATETIMEOFFSET()),
+        CONSTRAINT [PK_CacheSspMonitoreoRaw] PRIMARY KEY CLUSTERED ([TipoSeccion]) WITH (FILLFACTOR = 90),
+        CONSTRAINT [CK_CacheSspMonitoreoRaw_Tipo] CHECK ([TipoSeccion] BETWEEN 1 AND 10)
+    );
+END;
+GO
+
 -- [App]
 IF OBJECT_ID(N'[App].[Archivos]', N'U') IS NULL
 BEGIN
@@ -312,7 +330,7 @@ BEGIN
         CONSTRAINT [CK_Archivos_EstadoEscaneo] CHECK ([EstadoEscaneo] IN ('PENDIENTE','LIMPIO','RECHAZADO')),
         CONSTRAINT [CK_Archivos_EstadoVerificacion] CHECK ([EstadoVerificacion] IN ('OK','NO_ENCONTRADO','HASH_DISTINTO','MOVIDO')),
         CONSTRAINT [CK_Archivos_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Archivos_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Archivos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -373,11 +391,10 @@ BEGIN
         [UsuarioEliminacion]     BIGINT               NULL,
         [FechaEliminacion]       DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_ProyeccionesFinancieras] PRIMARY KEY CLUSTERED ([ProyeccionFinancieraId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_ProyeccionesFinancieras_Periodo] UNIQUE ([ProyectoGestionId], [Anio], [Mes]),
         CONSTRAINT [CK_ProyeccionesFinancieras_Mes] CHECK ([Mes] BETWEEN 1 AND 12),
         CONSTRAINT [CK_ProyeccionesFinancieras_Monto] CHECK ([DevengadoProyectado] >= 0),
         CONSTRAINT [CK_ProyeccionesFinancieras_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_ProyeccionesFinancieras_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_ProyeccionesFinancieras_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -408,12 +425,11 @@ BEGIN
         [UsuarioEliminacion]  BIGINT               NULL,
         [FechaEliminacion]    DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_Hitos] PRIMARY KEY CLUSTERED ([HitoId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_Hitos_ProyectoCodigo] UNIQUE ([ProyectoGestionId], [CodigoHito]),
         CONSTRAINT [CK_Hitos_TipoHito] CHECK ([TipoHito] IN ('T','P')),
         CONSTRAINT [CK_Hitos_EstadoHito] CHECK (([EstadoHito] = N'Pendiente' AND [FechaReal] IS NULL) OR ([EstadoHito] = N'Cumplido' AND [FechaReal] IS NOT NULL)),
         CONSTRAINT [CK_Hitos_OrigenExterno] CHECK ([OrigenExterno] IN ('S','N')),
         CONSTRAINT [CK_Hitos_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Hitos_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Hitos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -458,11 +474,10 @@ BEGIN
         [UsuarioEliminacion]   BIGINT               NULL,
         [FechaEliminacion]     DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_SeguimientosSemanales] PRIMARY KEY CLUSTERED ([SeguimientoSemanalId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_SeguimientosSemanales_ProyectoFechaCorte] UNIQUE ([ProyectoGestionId], [FechaCorte]),
         CONSTRAINT [CK_SeguimientosSemanales_AvanceFisico] CHECK ([AvanceFisico] IS NULL OR ([AvanceFisico] >= 0 AND [AvanceFisico] <= 100)),
         CONSTRAINT [CK_SeguimientosSemanales_RevisoRiesgos] CHECK ([RevisoRiesgos] IN ('S','N')),
         CONSTRAINT [CK_SeguimientosSemanales_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_SeguimientosSemanales_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_SeguimientosSemanales_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -478,9 +493,12 @@ BEGIN
         [FechaCreacion]        DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_SeguimientoHitos_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
         [UsuarioModificacion]  BIGINT               NULL,
         [FechaModificacion]    DATETIMEOFFSET(0)    NULL,
+        [Eliminado]            CHAR(1)              NOT NULL CONSTRAINT [DK_SeguimientoHitos_Eliminado] DEFAULT ('N'),
+        [UsuarioEliminacion]   BIGINT               NULL,
+        [FechaEliminacion]     DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_SeguimientoHitos] PRIMARY KEY CLUSTERED ([SeguimientoHitoId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_SeguimientoHitos_SeguimientoHito] UNIQUE ([SeguimientoSemanalId], [HitoId]),
-        CONSTRAINT [CK_SeguimientoHitos_MarcadoCumplido] CHECK ([MarcadoCumplido] IN ('S','N'))
+        CONSTRAINT [CK_SeguimientoHitos_MarcadoCumplido] CHECK ([MarcadoCumplido] IN ('S','N')),
+        CONSTRAINT [CK_SeguimientoHitos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -509,7 +527,7 @@ BEGIN
     CREATE TABLE [App].[Priorizaciones] (
         [PriorizacionId]      BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]   BIGINT               NOT NULL,
-        [TipoPriorizacion]    NVARCHAR(20)         NOT NULL,
+        [TipoPriorizacion]    NVARCHAR(20)         NOT NULL CONSTRAINT [DK_Priorizaciones_TipoPriorizacion] DEFAULT (N'Priorizado'),
         [MetaPriorizadaId]    BIGINT               NOT NULL,
         [FechaMeta]           DATE                 NOT NULL,
         [Sustento]            NVARCHAR(400)        NOT NULL,
@@ -526,10 +544,8 @@ BEGIN
         [UsuarioEliminacion]  BIGINT               NULL,
         [FechaEliminacion]    DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_Priorizaciones] PRIMARY KEY CLUSTERED ([PriorizacionId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_Priorizaciones_ProyectoGestionId] UNIQUE ([ProyectoGestionId]),
-        CONSTRAINT [CK_Priorizaciones_TipoPriorizacion] CHECK ([TipoPriorizacion] IN (N'Compromiso',N'Contingencia')),
         CONSTRAINT [CK_Priorizaciones_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Priorizaciones_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Priorizaciones_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -585,7 +601,7 @@ BEGIN
         CONSTRAINT [PK_ContrastesFuente] PRIMARY KEY CLUSTERED ([ContrasteFuenteId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_ContrastesFuente_Unico] UNIQUE ([ProyectoGestionId], [MetricaCodigo], [FechaCorte], [FuenteIdPrimaria], [FuenteIdSecundaria]),
         CONSTRAINT [CK_ContrastesFuente_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_ContrastesFuente_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_ContrastesFuente_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -637,7 +653,7 @@ BEGIN
         CONSTRAINT [CK_Riesgos_Mitigable] CHECK ([Mitigable] IN ('S','N')),
         CONSTRAINT [CK_Riesgos_EstadoValidacion] CHECK ([EstadoValidacion] IS NULL OR [EstadoValidacion] IN (N'Por validar',N'Validado',N'Observado')),
         CONSTRAINT [CK_Riesgos_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Riesgos_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Riesgos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -651,7 +667,11 @@ BEGIN
         [FechaCreacion]       DATETIMEOFFSET(0) NOT NULL CONSTRAINT [DK_RiesgoCategorias_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
         [UsuarioModificacion] BIGINT            NULL,
         [FechaModificacion]   DATETIMEOFFSET(0) NULL,
-        CONSTRAINT [PK_RiesgoCategorias] PRIMARY KEY CLUSTERED ([RiesgoId], [CategoriaRiesgoId]) WITH (FILLFACTOR = 80)
+        [Eliminado]           CHAR(1)           NOT NULL CONSTRAINT [DK_RiesgoCategorias_Eliminado] DEFAULT ('N'),
+        [UsuarioEliminacion]  BIGINT            NULL,
+        [FechaEliminacion]    DATETIMEOFFSET(0) NULL,
+        CONSTRAINT [PK_RiesgoCategorias] PRIMARY KEY CLUSTERED ([RiesgoId], [CategoriaRiesgoId]) WITH (FILLFACTOR = 80),
+        CONSTRAINT [CK_RiesgoCategorias_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -701,7 +721,7 @@ BEGIN
         CONSTRAINT [CK_PlanAcciones_AvancePct] CHECK ([AvancePct] BETWEEN 0 AND 100),
         CONSTRAINT [CK_PlanAcciones_EstadoAccion] CHECK ([EstadoAccion] IN (N'Pendiente',N'En curso',N'Atendida')),
         CONSTRAINT [CK_PlanAcciones_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_PlanAcciones_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_PlanAcciones_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -718,8 +738,11 @@ BEGIN
         [FechaCreacion]         DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_PlanAccionEvidencias_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
         [UsuarioModificacion]   BIGINT               NULL,
         [FechaModificacion]     DATETIMEOFFSET(0)    NULL,
+        [Eliminado]             CHAR(1)              NOT NULL CONSTRAINT [DK_PlanAccionEvidencias_Eliminado] DEFAULT ('N'),
+        [UsuarioEliminacion]    BIGINT               NULL,
+        [FechaEliminacion]      DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_PlanAccionEvidencias] PRIMARY KEY CLUSTERED ([PlanAccionEvidenciaId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_PlanAccionEvidencias_PlanArchivo] UNIQUE ([PlanAccionId], [ArchivoId])
+        CONSTRAINT [CK_PlanAccionEvidencias_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -751,7 +774,7 @@ BEGIN
         CONSTRAINT [CK_RiesgoSugerencias_ZonasJson] CHECK (ISJSON([ZonasJson]) = 1),
         CONSTRAINT [CK_RiesgoSugerencias_CategoriasJson] CHECK (ISJSON([CategoriasJson]) = 1),
         CONSTRAINT [CK_RiesgoSugerencias_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_RiesgoSugerencias_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_RiesgoSugerencias_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -762,6 +785,7 @@ BEGIN
         [CompromisoId]        BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(20)          NOT NULL,
         [ProyectoGestionId]   BIGINT               NOT NULL,
+        [TipoCompromiso]      NVARCHAR(20)         NOT NULL CONSTRAINT [DK_Compromisos_TipoCompromiso] DEFAULT (N'Compromiso'),
         [Problema]            NVARCHAR(MAX)        NOT NULL,
         [Decision]            NVARCHAR(MAX)        NOT NULL,
         [ResponsableTexto]    NVARCHAR(150)        NOT NULL,
@@ -780,9 +804,10 @@ BEGIN
         [FechaEliminacion]    DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_Compromisos] PRIMARY KEY CLUSTERED ([CompromisoId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_Compromisos_Codigo] UNIQUE ([Codigo]),
+        CONSTRAINT [CK_Compromisos_TipoCompromiso] CHECK ([TipoCompromiso] IN (N'Compromiso',N'Contingencia')),
         CONSTRAINT [CK_Compromisos_EstadoCompromiso] CHECK ([EstadoCompromiso] IN (N'Pendiente',N'En curso',N'Cumplido')),
         CONSTRAINT [CK_Compromisos_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Compromisos_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Compromisos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -816,8 +841,11 @@ BEGIN
         [FechaCreacion]         DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_CompromisoEvidencias_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
         [UsuarioModificacion]   BIGINT               NULL,
         [FechaModificacion]     DATETIMEOFFSET(0)    NULL,
+        [Eliminado]             CHAR(1)              NOT NULL CONSTRAINT [DK_CompromisoEvidencias_Eliminado] DEFAULT ('N'),
+        [UsuarioEliminacion]    BIGINT               NULL,
+        [FechaEliminacion]      DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_CompromisoEvidencias] PRIMARY KEY CLUSTERED ([CompromisoEvidenciaId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_CompromisoEvidencias_CompromisoArchivo] UNIQUE ([CompromisoId], [ArchivoId])
+        CONSTRAINT [CK_CompromisoEvidencias_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -940,13 +968,17 @@ BEGIN
         [CorteCerradoId]      BIGINT IDENTITY(1,1) NOT NULL,
         [TipoCorte]           VARCHAR(10)          NOT NULL,
         [PeriodoClave]        VARCHAR(10)          NOT NULL,
-        [FechaApertura]   DATETIMEOFFSET(0)    NOT NULL,
-        [FechaCierre]     DATETIMEOFFSET(0)    NOT NULL,
+        [FechaApertura]       DATETIMEOFFSET(0)    NOT NULL,
+        [FechaCierre]         DATETIMEOFFSET(0)    NOT NULL,
         [CerradoAutomatico]   CHAR(1)              NOT NULL CONSTRAINT [DK_CortesCerrados_CerradoAuto] DEFAULT ('S'),
+        [UsuarioCreacion]     BIGINT               NULL,
         [FechaCreacion]       DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_CortesCerrados_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
+        [UsuarioModificacion] BIGINT               NULL,
+        [FechaModificacion]   DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_CortesCerrados] PRIMARY KEY CLUSTERED ([CorteCerradoId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_CortesCerrados_TipoPeriodo] UNIQUE ([TipoCorte], [PeriodoClave]),
-        CONSTRAINT [CK_CortesCerrados_Tipo] CHECK ([TipoCorte] IN ('SEMANAL','MENSUAL'))
+        CONSTRAINT [CK_CortesCerrados_Tipo] CHECK ([TipoCorte] IN ('SEMANAL','MENSUAL')),
+        CONSTRAINT [CK_CortesCerrados_CerradoAutomatico] CHECK ([CerradoAutomatico] IN ('S','N'))
     );
 END;
 GO
@@ -970,9 +1002,11 @@ BEGIN
         [UsuarioEliminacion]   BIGINT               NULL,
         [FechaEliminacion]     DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_ProyeccionesMensuales] PRIMARY KEY CLUSTERED ([ProyeccionMensualId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_ProyeccionesMensuales_ProyectoMes] UNIQUE ([ProyectoGestionId], [AnioMes]),
+        CONSTRAINT [CK_ProyeccionesMensuales_AnioMes] CHECK ([AnioMes] LIKE '[12][0-9][0-9][0-9]-[01][0-9]'),
+        CONSTRAINT [CK_ProyeccionesMensuales_Avance] CHECK ([AvanceFisicoEsperado] IS NULL OR [AvanceFisicoEsperado] BETWEEN 0 AND 100),
+        CONSTRAINT [CK_ProyeccionesMensuales_Dev] CHECK ([DevengadoProyectado] >= 0),
         CONSTRAINT [CK_ProyeccionesMensuales_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_ProyeccionesMensuales_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_ProyeccionesMensuales_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -986,7 +1020,13 @@ BEGIN
         [AvanceFisicoEsperado] DECIMAL(5,2)         NULL,
         [HitoActividadClave]   NVARCHAR(300)        NOT NULL,
         [OrdenSemana]          TINYINT              NOT NULL,
-        CONSTRAINT [PK_ProyeccionMensualSemanas] PRIMARY KEY CLUSTERED ([ProyeccionSemanaId]) WITH (FILLFACTOR = 80)
+        [UsuarioCreacion]      BIGINT               NULL,
+        [FechaCreacion]        DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_ProyeccionMensualSemanas_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
+        [UsuarioModificacion]  BIGINT               NULL,
+        [FechaModificacion]    DATETIMEOFFSET(0)    NULL,
+        CONSTRAINT [PK_ProyeccionMensualSemanas] PRIMARY KEY CLUSTERED ([ProyeccionSemanaId]) WITH (FILLFACTOR = 80),
+        CONSTRAINT [UK_ProyeccionMensualSemanas_Orden] UNIQUE ([ProyeccionMensualId], [OrdenSemana]),
+        CONSTRAINT [CK_ProyeccionMensualSemanas_Avance] CHECK ([AvanceFisicoEsperado] IS NULL OR [AvanceFisicoEsperado] BETWEEN 0 AND 100)
     );
 END;
 GO
@@ -1011,8 +1051,9 @@ BEGIN
         [UsuarioEliminacion]  BIGINT               NULL,
         [FechaEliminacion]    DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_CartasFianza] PRIMARY KEY CLUSTERED ([CartaFianzaId]) WITH (FILLFACTOR = 80),
+        CONSTRAINT [CK_CartasFianza_Monto] CHECK ([Monto] >= 0),
         CONSTRAINT [CK_CartasFianza_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_CartasFianza_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_CartasFianza_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -1037,10 +1078,10 @@ BEGIN
         [UsuarioEliminacion]  BIGINT               NULL,
         [FechaEliminacion]    DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_Valorizaciones] PRIMARY KEY CLUSTERED ([ValorizacionId]) WITH (FILLFACTOR = 80),
-        CONSTRAINT [UK_Valorizaciones_ProyectoNum] UNIQUE ([ProyectoGestionId], [NumeroValorizacion]),
+        CONSTRAINT [CK_Valorizaciones_Monto] CHECK ([Monto] >= 0),
         CONSTRAINT [CK_Valorizaciones_Estado] CHECK ([EstadoValorizacion] IN ('PAGADA','EN_TRAMITE')),
         CONSTRAINT [CK_Valorizaciones_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Valorizaciones_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Valorizaciones_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO

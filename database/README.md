@@ -2,16 +2,16 @@
 
 Scripts modulares e idempotentes en orden de ejecución:
 
-1. `00_CreateDatabase.sql` — Crea `[BD_SSCPI]` (`Modern_Spanish_CI_AS`, `READ_COMMITTED_SNAPSHOT ON`).
+1. `00_CreateDatabase.sql` — Crea `[BD_SSCPI]` (`Modern_Spanish_CI_AS`, `READ_COMMITTED_SNAPSHOT ON`, `RECOVERY FULL`, `QUERY_STORE = ON`).
 2. `01_CreateSchemas.sql` — Crea los 5 esquemas MVCS (`Sec`, `Cfg`, `Ext`, `App`, `Aud`).
 3. `02_CreateTables_Sec_Cfg.sql` — Crea las 39 tablas de `[Sec]` (10) y `[Cfg]` (29).
-4. `03_CreateTables_Ext_App_Aud.sql` — Crea las 43 tablas de `[Ext]` (10), `[App]` (30) y `[Aud]` (3).
-5. `04_ForeignKeys_Indexes.sql` — Crea las 131 FKs (`WITH CHECK`), 118 índices no agrupados, la vista `[App].[vw_ProyectoConsolidado]` y las propiedades extendidas (`MS_Description`).
-6. `05_Security_u_sscpi.sql` — Configura `[u_sscpi]` con mínimo privilegio, `DENY DELETE` en todos los esquemas y `DENY UPDATE, DELETE` en `[Aud]`.
-7. `06_Seeds_Iniciales.sql` — Carga inicial idempotente (`MERGE`) de catálogos, unidades orgánicas, RBAC, menús, usuarios, parámetros y fuentes externas.
-8. `07_Seeds_Operativas_Demo.sql` — *(Opcional, solo demo)* No ejecutar si se sincroniza cartera real desde SSP (`POST /api/v1/sincronizacion/SSP/ejecutar`).
+4. `03_CreateTables_Ext_App_Aud.sql` — Crea las 44 tablas de `[Ext]` (11, incluye `CacheSspMonitoreoRaw`), `[App]` (30, incluye `Compromisos.TipoCompromiso` y `Priorizaciones` desacoplada) y `[Aud]` (3).
+5. `04_ForeignKeys_Indexes.sql` — Crea las 131 FKs (`WITH CHECK`), índices no agrupados e índices únicos filtrados (`WHERE [Eliminado] = 'N'`), la vista `[App].[vw_ProyectoConsolidado]` y las propiedades extendidas (`MS_Description`).
+6. `05_Security_u_sscpi.sql` — Configura `[u_sscpi]` con mínimo privilegio, `DENY DELETE` en todos los esquemas y `DENY UPDATE, DELETE` en `[Aud]` y bitácoras históricas.
+7. `06_Seeds_Iniciales.sql` — Carga inicial idempotente (`MERGE`) de catálogos, unidades orgánicas, RBAC, menús, usuario bootstrap `admin.sscpi@vivienda.gob.pe` (sin contraseña hardcodeada; definir en arranque/administración), parámetros y fuentes externas.
+8. `07_Seeds_Operativas_Demo.sql` — *(SOLO DESARROLLO)* Protegido por `SESSION_CONTEXT('ALLOW_DEMO') = 'S'`. Carga usuarios y cartera ficticia de prueba. No ejecutar en producción; sincronizar cartera real desde SSP (`POST /api/v1/sincronizacion/SSP/ejecutar`).
 
-## Ejecución con `sqlcmd` (Docker)
+## Ejecución en Producción con `sqlcmd` (solo `00` a `06`)
 
 ```powershell
 docker cp database <CONTAINER>:/tmp/sscpi_db

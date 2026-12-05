@@ -32,7 +32,7 @@ BEGIN
         CONSTRAINT [UK_UnidadesOrganicas_Codigo] UNIQUE ([Codigo]),
         CONSTRAINT [CK_UnidadesOrganicas_EsUnidadConsulta] CHECK ([EsUnidadConsulta] IN ('S','N')),
         CONSTRAINT [CK_UnidadesOrganicas_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_UnidadesOrganicas_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_UnidadesOrganicas_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -102,7 +102,7 @@ BEGIN
         CONSTRAINT [CK_PoliticasContrasena_RequiereNumero] CHECK ([RequiereNumero] IN ('S','N')),
         CONSTRAINT [CK_PoliticasContrasena_RequiereSimbolo] CHECK ([RequiereSimbolo] IN ('S','N')),
         CONSTRAINT [CK_PoliticasContrasena_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_PoliticasContrasena_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_PoliticasContrasena_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -130,7 +130,7 @@ BEGIN
         CONSTRAINT [UK_Roles_Codigo] UNIQUE ([Codigo]),
         CONSTRAINT [CK_Roles_AlcanceDefecto] CHECK ([AlcanceDefecto] IN ('PROPIO','UNIDAD','TODO')),
         CONSTRAINT [CK_Roles_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Roles_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Roles_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -154,7 +154,7 @@ BEGIN
         CONSTRAINT [PK_Permisos] PRIMARY KEY CLUSTERED ([PermisoId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_Permisos_Codigo] UNIQUE ([Codigo]),
         CONSTRAINT [CK_Permisos_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Permisos_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Permisos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -177,7 +177,7 @@ BEGIN
         CONSTRAINT [PK_RolPermisos] PRIMARY KEY CLUSTERED ([RolPermisoId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_RolPermisos_RolIdPermisoId] UNIQUE ([RolId], [PermisoId]),
         CONSTRAINT [CK_RolPermisos_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_RolPermisos_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_RolPermisos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -203,7 +203,7 @@ BEGIN
         CONSTRAINT [UK_UsuarioRoles_UsuarioIdRolId] UNIQUE ([UsuarioId], [RolId]),
         CONSTRAINT [CK_UsuarioRoles_Vigencia] CHECK ([FechaFinVigencia] IS NULL OR [FechaFinVigencia] >= [FechaInicioVigencia]),
         CONSTRAINT [CK_UsuarioRoles_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_UsuarioRoles_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_UsuarioRoles_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -232,7 +232,7 @@ BEGIN
         CONSTRAINT [CK_UsuarioUnidades_Alcance] CHECK ([Alcance] IN ('PROPIO','UNIDAD','TODO')),
         CONSTRAINT [CK_UsuarioUnidades_PuedeValidar] CHECK ([PuedeValidar] IN ('S','N')),
         CONSTRAINT [CK_UsuarioUnidades_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_UsuarioUnidades_Eliminado] CHECK ([Eliminado] IN ('S','N')),
+        CONSTRAINT [CK_UsuarioUnidades_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL)),
         CONSTRAINT [CK_UsuarioUnidades_EsSoloLectura] CHECK ([EsSoloLectura] IN ('S','N'))
     );
 END;
@@ -267,7 +267,7 @@ BEGIN
         CONSTRAINT [CK_Menus_TipoBadge] CHECK ([TipoBadge] IS NULL OR [TipoBadge] IN ('seg','alertas')),
         CONSTRAINT [CK_Menus_VisibleDefecto] CHECK ([VisibleDefecto] IN ('S','N')),
         CONSTRAINT [CK_Menus_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Menus_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Menus_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -315,7 +315,7 @@ BEGIN
         CONSTRAINT [UK_TiposUnidad_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_TiposUnidad_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_TiposUnidad_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_TiposUnidad_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_TiposUnidad_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -343,7 +343,7 @@ BEGIN
         CONSTRAINT [CK_Ubigeos_CodigoUbigeo] CHECK ([CodigoUbigeo] NOT LIKE '%[^0-9]%'),
         CONSTRAINT [CK_Ubigeos_ZonaGeografica] CHECK ([ZonaGeografica] IN (N'COSTA',N'SIERRA',N'SELVA')),
         CONSTRAINT [CK_Ubigeos_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Ubigeos_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Ubigeos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -369,7 +369,7 @@ BEGIN
         CONSTRAINT [UK_EtapasProyecto_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_EtapasProyecto_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_EtapasProyecto_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_EtapasProyecto_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_EtapasProyecto_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -395,7 +395,7 @@ BEGIN
         CONSTRAINT [UK_ModalidadesEjecucion_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_ModalidadesEjecucion_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_ModalidadesEjecucion_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_ModalidadesEjecucion_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_ModalidadesEjecucion_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -421,7 +421,7 @@ BEGIN
         CONSTRAINT [UK_EstadosProyecto_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_EstadosProyecto_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_EstadosProyecto_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_EstadosProyecto_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_EstadosProyecto_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -447,7 +447,7 @@ BEGIN
         CONSTRAINT [UK_MetasPriorizadas_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_MetasPriorizadas_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_MetasPriorizadas_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_MetasPriorizadas_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_MetasPriorizadas_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -473,7 +473,7 @@ BEGIN
         CONSTRAINT [UK_CategoriasRiesgo_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_CategoriasRiesgo_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_CategoriasRiesgo_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_CategoriasRiesgo_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_CategoriasRiesgo_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -501,7 +501,7 @@ BEGIN
         CONSTRAINT [UK_EscalasProbabilidad_Etiqueta] UNIQUE ([Etiqueta]),
         CONSTRAINT [CK_EscalasProbabilidad_ValorNumerico] CHECK ([ValorNumerico] > 0 AND [ValorNumerico] <= 1),
         CONSTRAINT [CK_EscalasProbabilidad_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_EscalasProbabilidad_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_EscalasProbabilidad_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -529,7 +529,7 @@ BEGIN
         CONSTRAINT [UK_EscalasImpacto_Etiqueta] UNIQUE ([Etiqueta]),
         CONSTRAINT [CK_EscalasImpacto_ValorNumerico] CHECK ([ValorNumerico] > 0 AND [ValorNumerico] <= 1),
         CONSTRAINT [CK_EscalasImpacto_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_EscalasImpacto_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_EscalasImpacto_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -555,7 +555,7 @@ BEGIN
         CONSTRAINT [UK_NivelesRiesgo_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_NivelesRiesgo_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_NivelesRiesgo_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_NivelesRiesgo_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_NivelesRiesgo_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -581,7 +581,7 @@ BEGIN
         CONSTRAINT [UK_EstadosRiesgo_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_EstadosRiesgo_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_EstadosRiesgo_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_EstadosRiesgo_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_EstadosRiesgo_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -607,7 +607,7 @@ BEGIN
         CONSTRAINT [UK_EstrategiasRiesgo_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_EstrategiasRiesgo_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_EstrategiasRiesgo_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_EstrategiasRiesgo_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_EstrategiasRiesgo_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -633,7 +633,7 @@ BEGIN
         CONSTRAINT [UK_ComponentesObra_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_ComponentesObra_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_ComponentesObra_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_ComponentesObra_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_ComponentesObra_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -659,7 +659,7 @@ BEGIN
         CONSTRAINT [UK_OrigenesRiesgo_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_OrigenesRiesgo_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_OrigenesRiesgo_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_OrigenesRiesgo_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_OrigenesRiesgo_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -687,7 +687,7 @@ BEGIN
         CONSTRAINT [CK_TiposAlerta_SeveridadDefecto] CHECK ([SeveridadDefecto] IN (N'Crítica',N'Alta',N'Media')),
         CONSTRAINT [CK_TiposAlerta_ImplementadaFront] CHECK ([ImplementadaFront] IN ('S','N')),
         CONSTRAINT [CK_TiposAlerta_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_TiposAlerta_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_TiposAlerta_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -713,7 +713,7 @@ BEGIN
         CONSTRAINT [UK_TiposEvidencia_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_TiposEvidencia_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_TiposEvidencia_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_TiposEvidencia_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_TiposEvidencia_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -739,7 +739,7 @@ BEGIN
         CONSTRAINT [UK_FormatosReporte_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_FormatosReporte_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_FormatosReporte_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_FormatosReporte_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_FormatosReporte_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -765,7 +765,7 @@ BEGIN
         CONSTRAINT [UK_TiposExportacion_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_TiposExportacion_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_TiposExportacion_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_TiposExportacion_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_TiposExportacion_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -790,7 +790,7 @@ BEGIN
         CONSTRAINT [UK_MecanismosFuente_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_MecanismosFuente_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_MecanismosFuente_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_MecanismosFuente_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_MecanismosFuente_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -815,7 +815,7 @@ BEGIN
         CONSTRAINT [UK_EstadosLote_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_EstadosLote_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_EstadosLote_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_EstadosLote_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_EstadosLote_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -840,7 +840,7 @@ BEGIN
         CONSTRAINT [UK_EstadosConciliacion_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_EstadosConciliacion_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_EstadosConciliacion_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_EstadosConciliacion_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_EstadosConciliacion_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -865,7 +865,7 @@ BEGIN
         CONSTRAINT [UK_AccionesPriorizacion_Descripcion] UNIQUE ([Descripcion]),
         CONSTRAINT [CK_AccionesPriorizacion_Descripcion] CHECK ([Descripcion] = UPPER([Descripcion]) COLLATE Modern_Spanish_CS_AS),
         CONSTRAINT [CK_AccionesPriorizacion_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_AccionesPriorizacion_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_AccionesPriorizacion_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -893,10 +893,11 @@ BEGIN
         CONSTRAINT [PK_Parametros] PRIMARY KEY CLUSTERED ([ParametroId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_Parametros_Clave] UNIQUE ([Clave]),
         CONSTRAINT [CK_Parametros_TipoValor] CHECK ([TipoValor] IN ('STRING','INTEGER','DECIMAL','BOOLEAN','DATE','JSON')),
+        CONSTRAINT [CK_Parametros_ValorJson] CHECK ([TipoValor] <> 'JSON' OR ISJSON([Valor]) = 1),
         CONSTRAINT [CK_Parametros_Ambito] CHECK ([Ambito] IN ('GLOBAL','UNIDAD','MODULO')),
         CONSTRAINT [CK_Parametros_Vigencia] CHECK ([FechaFinVigencia] IS NULL OR [FechaFinVigencia] >= [FechaInicioVigencia]),
         CONSTRAINT [CK_Parametros_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_Parametros_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_Parametros_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -924,7 +925,7 @@ BEGIN
         CONSTRAINT [CK_UmbralesRiesgo_Rangos] CHECK ([CorteBajaMax] > 0 AND [CorteBajaMax] < [CorteAltaMin] AND [CorteAltaMin] <= 1),
         CONSTRAINT [CK_UmbralesRiesgo_Vigencia] CHECK ([FechaFinVigencia] IS NULL OR [FechaFinVigencia] >= [FechaInicioVigencia]),
         CONSTRAINT [CK_UmbralesRiesgo_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_UmbralesRiesgo_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_UmbralesRiesgo_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -954,7 +955,7 @@ BEGIN
         CONSTRAINT [CK_ReglasAlerta_Habilitada] CHECK ([Habilitada] IN ('S','N')),
         CONSTRAINT [CK_ReglasAlerta_ParametrosJson] CHECK (ISJSON([ParametrosJson]) = 1),
         CONSTRAINT [CK_ReglasAlerta_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_ReglasAlerta_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_ReglasAlerta_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -982,7 +983,7 @@ BEGIN
         CONSTRAINT [CK_PlantillasDocumento_EstructuraJson] CHECK (ISJSON([EstructuraJson]) = 1),
         CONSTRAINT [CK_PlantillasDocumento_EsVigente] CHECK ([EsVigente] IN ('S','N')),
         CONSTRAINT [CK_PlantillasDocumento_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_PlantillasDocumento_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_PlantillasDocumento_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -1029,7 +1030,7 @@ BEGIN
         ([UnidadOrganicaId] IS NULL AND [ProyectoGestionId] IS NOT NULL)
         ),
         CONSTRAINT [CK_AnticipacionesAlerta_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_AnticipacionesAlerta_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_AnticipacionesAlerta_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
@@ -1058,8 +1059,10 @@ BEGIN
         CONSTRAINT [PK_CalendarioCortes] PRIMARY KEY CLUSTERED ([CalendarioCorteId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_CalendarioCortes_Codigo] UNIQUE ([Codigo]),
         CONSTRAINT [CK_CalendarioCortes_Dias] CHECK ([DiaAperturaSemanal] BETWEEN 1 AND 5 AND [DiaCierreSemanal] BETWEEN 1 AND 5 AND [DiasAntesCierreMes] BETWEEN 1 AND 5),
+        CONSTRAINT [CK_CalendarioCortes_Horas] CHECK ([HoraAperturaSemanal] LIKE '[0-2][0-9]:[0-5][0-9]' AND [HoraCierreSemanal] LIKE '[0-2][0-9]:[0-5][0-9]' AND [HoraCierreMensual] LIKE '[0-2][0-9]:[0-5][0-9]'),
+        CONSTRAINT [CK_CalendarioCortes_FeriadosJson] CHECK ([FeriadosJson] IS NULL OR ISJSON([FeriadosJson]) = 1),
         CONSTRAINT [CK_CalendarioCortes_Activo] CHECK ([Activo] IN ('S','N')),
-        CONSTRAINT [CK_CalendarioCortes_Eliminado] CHECK ([Eliminado] IN ('S','N'))
+        CONSTRAINT [CK_CalendarioCortes_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
