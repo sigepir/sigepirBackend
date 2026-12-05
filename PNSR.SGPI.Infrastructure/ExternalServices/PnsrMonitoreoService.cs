@@ -204,10 +204,13 @@ public sealed class PnsrMonitoreoService(
                 var etag = BuildWeakETag(tipo, scopeKey, incluirDetalle, soloActivos, sspPayload.HashSha256, localVersion, enrichedList.Count);
 
                 var entry = new CachedPreSerializedPayload(bytes, etag, sspPayload.FetchedAtUtc, enrichedList.Count);
-                memoryCache.Set(preKey, entry, new MemoryCacheEntryOptions
+                if (enrichedList.Count > 0 || sspPayload.Rows.Count == 0)
                 {
-                    AbsoluteExpirationRelativeToNow = L1PreSerializedTtl
-                });
+                    memoryCache.Set(preKey, entry, new MemoryCacheEntryOptions
+                    {
+                        AbsoluteExpirationRelativeToNow = L1PreSerializedTtl
+                    });
+                }
 
                 swTotal.Stop();
                 logger.LogInformation(

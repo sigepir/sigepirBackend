@@ -17,6 +17,7 @@ public sealed class SincronizacionService(
     ICurrentUserService currentUser,
     IParameterCache parameterCache,
     IMemoryCache memoryCache,
+    IPnsrMonitoreoCacheInvalidator monitoreoCacheInvalidator,
     ISspClient sspClient,
     IMefPublicDataClient mefClient,
     IInviertePeClient invierteClient,
@@ -46,7 +47,8 @@ public sealed class SincronizacionService(
 
             var hasSuccessfulSspSync = await db.LotesCarga.AsNoTracking()
                 .AnyAsync(l => l.Fuente != null && l.Fuente.Codigo == "SSP"
-                            && l.EstadoLote != null && (l.EstadoLote.Codigo == "EXITOSO" || l.EstadoLote.Codigo == "PARCIAL"), ct);
+                            && l.EstadoLote != null && (l.EstadoLote.Codigo == "EXITOSO" || l.EstadoLote.Codigo == "PARCIAL")
+                            && (l.Detalle == null || !l.Detalle.Contains("seed operativa")), ct);
 
             if (hasSuccessfulSspSync && await db.ProyectoGestiones.AsNoTracking().AnyAsync(ct))
             {
@@ -471,6 +473,7 @@ public sealed class SincronizacionService(
 
             parameterCache.InvalidateAll();
             memoryCache.Remove(ExternalServices.Ssp.SspMonitoreoSspClient.CacheKey);
+            monitoreoCacheInvalidator.InvalidateLocalEnrichment();
         }
         catch (Exception ex)
         {

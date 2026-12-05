@@ -39,6 +39,7 @@ public sealed class SscpiMaintenanceBackgroundService(
                 var hasRecentSspSync = await db.LotesCarga.AsNoTracking()
                     .AnyAsync(l => l.Fuente != null && l.Fuente.Codigo == "SSP"
                                 && l.EstadoLote != null && (l.EstadoLote.Codigo == "EXITOSO" || l.EstadoLote.Codigo == "PARCIAL")
+                                && (l.Detalle == null || !l.Detalle.Contains("seed operativa"))
                                 && l.FechaInicio >= recentCutoff, stoppingToken);
 
                 if (!hasRecentSspSync)
