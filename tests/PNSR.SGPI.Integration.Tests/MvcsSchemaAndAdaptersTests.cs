@@ -31,7 +31,7 @@ public sealed class MvcsSchemaAndAdaptersTests
         var tables = entityTypes.Where(e => e.GetTableName() is not null).ToList();
         var views = entityTypes.Where(e => e.GetViewName() is not null).ToList();
 
-        Assert.Equal(76, tables.Count);
+        Assert.Equal(82, tables.Count);
         Assert.Single(views);
         Assert.Equal("vw_ProyectoConsolidado", views[0].GetViewName());
         Assert.Equal("App", views[0].GetViewSchema());
