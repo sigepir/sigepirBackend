@@ -64,7 +64,8 @@ public sealed class AdminAuditoriaService(
 
         if (!string.IsNullOrWhiteSpace(request.ClaveInicial))
         {
-            var pol = roles.Select(r => r.PoliticaContrasena).FirstOrDefault(p => p is not null);
+            var pol = roles.Select(r => r.PoliticaContrasena).FirstOrDefault(p => p is not null)
+                ?? await db.PoliticasContrasena.OrderBy(p => p.PoliticaContrasenaId).FirstOrDefaultAsync(ct);
             if (pol is not null)
             {
                 var errs = passwordPolicyValidator.Validate(request.ClaveInicial, pol);
@@ -73,102 +74,120 @@ public sealed class AdminAuditoriaService(
             }
         }
 
-        Usuario user;
-        if (request.Id.HasValue)
+        Usuario? user = null;
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            user = await db.Usuarios.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.UsuarioId == request.Id.Value, ct)
-                ?? throw new NotFoundException("Usuario", request.Id.Value);
-            user.NombreCompleto = request.NombreCompleto.Trim();
-            user.Cargo = request.Cargo.Trim();
-            user.UnidadOrganicaId = uo.UnidadOrganicaId;
-            user.Subunidad = request.Subunidad;
-            user.EsValidador = request.EsValidador;
-            user.Activo = request.Activo;
-            if (!string.IsNullOrWhiteSpace(request.ClaveInicial))
-                user.HashContrasena = identityProvider.HashPassword(request.ClaveInicial);
-        }
-        else
-        {
-            var normalizedEmail = request.Correo.Trim().ToLowerInvariant();
-            if (string.IsNullOrWhiteSpace(normalizedEmail))
-                throw new DomainRuleException("CORREO_REQUERIDO", "El correo institucional es obligatorio.");
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-            var emailExists = await db.Usuarios.IgnoreQueryFilters()
-                .AnyAsync(u => u.Correo.ToLower() == normalizedEmail, ct);
-            if (emailExists)
-                throw new DomainRuleException("CORREO_DUPLICADO", $"Ya existe un usuario registrado con el correo '{normalizedEmail}'.");
-
-            user = new Usuario
+            if (request.Id.HasValue)
             {
-                Correo = normalizedEmail,
-                NombreCompleto = request.NombreCompleto.Trim(),
-                Cargo = request.Cargo.Trim(),
-                UnidadOrganicaId = uo.UnidadOrganicaId,
-                Subunidad = request.Subunidad,
-                EsValidador = request.EsValidador,
-                Activo = request.Activo,
-                HashContrasena = !string.IsNullOrWhiteSpace(request.ClaveInicial)
-                    ? identityProvider.HashPassword(request.ClaveInicial)
-                    : null
-            };
-            db.Usuarios.Add(user);
-            await db.SaveChangesAsync(ct);
-        }
-
-        var desiredRoleIds = roles.Select(r => r.RolId).ToHashSet();
-        var existingUserRoles = await db.UsuarioRoles
-            .IgnoreQueryFilters()
-            .Where(ur => ur.UsuarioId == user.UsuarioId)
-            .ToListAsync(ct);
-
-        foreach (var existing in existingUserRoles)
-        {
-            existing.Activo = desiredRoleIds.Contains(existing.RolId);
-            if (existing.Activo)
-            {
-                existing.Eliminado = false;
-                existing.FechaEliminacion = null;
+                user = await db.Usuarios.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.UsuarioId == request.Id.Value, ct)
+                    ?? throw new NotFoundException("Usuario", request.Id.Value);
+                user.Eliminado = false;
+                user.UsuarioEliminacion = null;
+                user.FechaEliminacion = null;
+                user.NombreCompleto = request.NombreCompleto.Trim();
+                user.Cargo = request.Cargo.Trim();
+                user.UnidadOrganicaId = uo.UnidadOrganicaId;
+                user.Subunidad = request.Subunidad;
+                user.EsValidador = request.EsValidador;
+                user.Activo = request.Activo;
+                if (!string.IsNullOrWhiteSpace(request.ClaveInicial))
+                    user.HashContrasena = identityProvider.HashPassword(request.ClaveInicial);
             }
-        }
-
-        var existingRoleIds = existingUserRoles.Select(ur => ur.RolId).ToHashSet();
-        foreach (var rol in roles.Where(r => !existingRoleIds.Contains(r.RolId)))
-        {
-            db.UsuarioRoles.Add(new UsuarioRol
+            else
             {
-                UsuarioId = user.UsuarioId,
-                RolId = rol.RolId,
-                FechaInicioVigencia = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)
-            });
-        }
+                var normalizedEmail = request.Correo.Trim().ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(normalizedEmail))
+                    throw new DomainRuleException("CORREO_REQUERIDO", "El correo institucional es obligatorio.");
 
-        if (request.AlcanceUnidades is { Count: > 0 })
-        {
-            foreach (var au in request.AlcanceUnidades)
-            {
-                var auUo = await db.UnidadesOrganicas.FirstOrDefaultAsync(x => x.Codigo == au.UnidadCodigo, ct);
-                if (auUo is null) continue;
-                var existingAu = await db.UsuarioUnidades.FirstOrDefaultAsync(x => x.UsuarioId == user.UsuarioId && x.UnidadOrganicaId == auUo.UnidadOrganicaId, ct);
-                if (existingAu is null)
+                var emailExists = await db.Usuarios.IgnoreQueryFilters()
+                    .AnyAsync(u => u.Correo.ToLower() == normalizedEmail, ct);
+                if (emailExists)
+                    throw new DomainRuleException("CORREO_DUPLICADO", $"Ya existe un usuario registrado con el correo '{normalizedEmail}'.");
+
+                user = new Usuario
                 {
-                    db.UsuarioUnidades.Add(new UsuarioUnidad
+                    Correo = normalizedEmail,
+                    NombreCompleto = request.NombreCompleto.Trim(),
+                    Cargo = request.Cargo.Trim(),
+                    UnidadOrganicaId = uo.UnidadOrganicaId,
+                    Subunidad = request.Subunidad,
+                    EsValidador = request.EsValidador,
+                    Activo = request.Activo,
+                    HashContrasena = !string.IsNullOrWhiteSpace(request.ClaveInicial)
+                        ? identityProvider.HashPassword(request.ClaveInicial)
+                        : null
+                };
+                db.Usuarios.Add(user);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var desiredRoleIds = roles.Select(r => r.RolId).ToHashSet();
+            var existingUserRoles = await db.UsuarioRoles
+                .IgnoreQueryFilters()
+                .Where(ur => ur.UsuarioId == user.UsuarioId)
+                .ToListAsync(ct);
+
+            foreach (var existing in existingUserRoles)
+            {
+                existing.Activo = desiredRoleIds.Contains(existing.RolId);
+                if (existing.Activo)
+                {
+                    existing.Eliminado = false;
+                    existing.UsuarioEliminacion = null;
+                    existing.FechaEliminacion = null;
+                }
+            }
+
+            var existingRoleIds = existingUserRoles.Select(ur => ur.RolId).ToHashSet();
+            foreach (var rol in roles.Where(r => !existingRoleIds.Contains(r.RolId)))
+            {
+                db.UsuarioRoles.Add(new UsuarioRol
+                {
+                    UsuarioId = user.UsuarioId,
+                    RolId = rol.RolId,
+                    FechaInicioVigencia = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)
+                });
+            }
+
+            if (request.AlcanceUnidades is { Count: > 0 })
+            {
+                foreach (var au in request.AlcanceUnidades)
+                {
+                    var auUo = await db.UnidadesOrganicas.FirstOrDefaultAsync(x => x.Codigo == au.UnidadCodigo, ct)
+                        ?? throw new NotFoundException("UnidadOrganica", au.UnidadCodigo);
+                    var existingAu = await db.UsuarioUnidades
+                        .IgnoreQueryFilters()
+                        .FirstOrDefaultAsync(x => x.UsuarioId == user.UsuarioId && x.UnidadOrganicaId == auUo.UnidadOrganicaId, ct);
+                    if (existingAu is null)
                     {
-                        UsuarioId = user.UsuarioId,
-                        UnidadOrganicaId = auUo.UnidadOrganicaId,
-                        Alcance = au.Alcance,
-                        PuedeValidar = au.PuedeValidar
-                    });
-                }
-                else
-                {
-                    existingAu.Alcance = au.Alcance;
-                    existingAu.PuedeValidar = au.PuedeValidar;
+                        db.UsuarioUnidades.Add(new UsuarioUnidad
+                        {
+                            UsuarioId = user.UsuarioId,
+                            UnidadOrganicaId = auUo.UnidadOrganicaId,
+                            Alcance = au.Alcance,
+                            PuedeValidar = au.PuedeValidar
+                        });
+                    }
+                    else
+                    {
+                        existingAu.Eliminado = false;
+                        existingAu.UsuarioEliminacion = null;
+                        existingAu.FechaEliminacion = null;
+                        existingAu.Activo = true;
+                        existingAu.Alcance = au.Alcance;
+                        existingAu.PuedeValidar = au.PuedeValidar;
+                    }
                 }
             }
-        }
 
-        await db.SaveChangesAsync(ct);
-        return new UsuarioAdminDto(user.UsuarioId, user.Correo, user.NombreCompleto, user.Cargo, uo.Codigo, user.Subunidad, user.EsValidador, user.Activo, roles.Select(r => r.Codigo).ToList());
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
+
+        return new UsuarioAdminDto(user!.UsuarioId, user.Correo, user.NombreCompleto, user.Cargo, uo.Codigo, user.Subunidad, user.EsValidador, user.Activo, roles.Select(r => r.Codigo).ToList());
     }
 
     public async Task<UsuarioAdminDto> SetUsuarioActivoAsync(long id, bool activo, CancellationToken ct = default)
@@ -179,8 +198,29 @@ public sealed class AdminAuditoriaService(
             .FirstOrDefaultAsync(u => u.UsuarioId == id, ct)
             ?? throw new NotFoundException("Usuario", id);
 
-        user.Activo = activo;
-        await db.SaveChangesAsync(ct);
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            user.Activo = activo;
+
+            if (!activo)
+            {
+                var now = timeProvider.GetUtcNow();
+                var activeSessions = await db.Sesiones
+                    .Where(s => s.UsuarioId == id && s.FechaRevocacion == null)
+                    .ToListAsync(ct);
+
+                foreach (var s in activeSessions)
+                {
+                    s.FechaRevocacion = now;
+                    s.MotivoRevocacion = "USER_DEACTIVATED";
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
 
         return new UsuarioAdminDto(
             user.UsuarioId, user.Correo, user.NombreCompleto, user.Cargo,
@@ -218,9 +258,13 @@ public sealed class AdminAuditoriaService(
             throw new DomainRuleException("ROL_NOMBRE_REQUERIDO", "El nombre del rol es obligatorio.");
 
         var codigoFront = string.IsNullOrWhiteSpace(request.CodigoFront) ? "reg" : request.CodigoFront.Trim().ToLowerInvariant();
-        var alcance = request.AlcanceDefecto.Trim().ToUpperInvariant() is "GLOBAL" or "UNIDAD" or "PROPIO"
-            ? request.AlcanceDefecto.Trim().ToUpperInvariant()
-            : "UNIDAD";
+        var rawAlcance = (request.AlcanceDefecto ?? string.Empty).Trim().ToUpperInvariant();
+        var alcance = rawAlcance switch
+        {
+            "GLOBAL" or "TODO" => "TODO",
+            "PROPIO" => "PROPIO",
+            _ => "UNIDAD"
+        };
 
         var politica = !string.IsNullOrWhiteSpace(request.PoliticaContrasenaCodigo)
             ? await db.PoliticasContrasena.FirstOrDefaultAsync(p => p.Codigo == request.PoliticaContrasenaCodigo.Trim(), ct)
@@ -228,75 +272,84 @@ public sealed class AdminAuditoriaService(
         politica ??= await db.PoliticasContrasena.OrderBy(p => p.PoliticaContrasenaId).FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("PoliticaContrasena", "DEFAULT");
 
-        Rol rol;
-        if (request.Id.HasValue)
+        Rol? rol = null;
+        IReadOnlyList<Permiso> permisosCatalog = [];
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            rol = await db.Roles.FirstOrDefaultAsync(r => r.RolId == request.Id.Value, ct)
-                ?? throw new NotFoundException("Rol", request.Id.Value);
-            rol.Nombre = nombre;
-            rol.CodigoFront = codigoFront;
-            rol.Descripcion = request.Descripcion?.Trim();
-            rol.AlcanceDefecto = alcance;
-            rol.PoliticaContrasenaId = politica.PoliticaContrasenaId;
-        }
-        else
-        {
-            var exists = await db.Roles.IgnoreQueryFilters().AnyAsync(r => r.Codigo == codigo, ct);
-            if (exists)
-                throw new DomainRuleException("ROL_DUPLICADO", $"Ya existe un rol con el código '{codigo}'.");
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-            rol = new Rol
+            if (request.Id.HasValue)
             {
-                Codigo = codigo,
-                CodigoFront = codigoFront,
-                Nombre = nombre,
-                Descripcion = request.Descripcion?.Trim(),
-                AlcanceDefecto = alcance,
-                PoliticaContrasenaId = politica.PoliticaContrasenaId
-            };
-            db.Roles.Add(rol);
-            await db.SaveChangesAsync(ct);
-        }
-
-        var requestedCodes = (request.Permisos ?? [])
-            .Select(p => p.Trim())
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        var permisosCatalog = await db.Permisos
-            .Where(p => p.Activo && requestedCodes.Contains(p.Codigo))
-            .ToListAsync(ct);
-
-        var desiredPermIds = permisosCatalog.Select(p => p.PermisoId).ToHashSet();
-        var existingRolPermisos = await db.RolPermisos
-            .IgnoreQueryFilters()
-            .Where(rp => rp.RolId == rol.RolId)
-            .ToListAsync(ct);
-
-        foreach (var existing in existingRolPermisos)
-        {
-            existing.Activo = desiredPermIds.Contains(existing.PermisoId);
-            if (existing.Activo)
-            {
-                existing.Eliminado = false;
-                existing.FechaEliminacion = null;
+                rol = await db.Roles.FirstOrDefaultAsync(r => r.RolId == request.Id.Value, ct)
+                    ?? throw new NotFoundException("Rol", request.Id.Value);
+                rol.Nombre = nombre;
+                rol.CodigoFront = codigoFront;
+                rol.Descripcion = request.Descripcion?.Trim();
+                rol.AlcanceDefecto = alcance;
+                rol.PoliticaContrasenaId = politica.PoliticaContrasenaId;
             }
-        }
-
-        var existingPermIds = existingRolPermisos.Select(rp => rp.PermisoId).ToHashSet();
-        foreach (var perm in permisosCatalog.Where(p => !existingPermIds.Contains(p.PermisoId)))
-        {
-            db.RolPermisos.Add(new RolPermiso
+            else
             {
-                RolId = rol.RolId,
-                PermisoId = perm.PermisoId
-            });
-        }
+                var exists = await db.Roles.IgnoreQueryFilters().AnyAsync(r => r.Codigo == codigo, ct);
+                if (exists)
+                    throw new DomainRuleException("ROL_DUPLICADO", $"Ya existe un rol con el código '{codigo}'.");
 
-        await db.SaveChangesAsync(ct);
+                rol = new Rol
+                {
+                    Codigo = codigo,
+                    CodigoFront = codigoFront,
+                    Nombre = nombre,
+                    Descripcion = request.Descripcion?.Trim(),
+                    AlcanceDefecto = alcance,
+                    PoliticaContrasenaId = politica.PoliticaContrasenaId
+                };
+                db.Roles.Add(rol);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var requestedCodes = (request.Permisos ?? [])
+                .Select(p => p.Trim())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            permisosCatalog = await db.Permisos
+                .Where(p => p.Activo && requestedCodes.Contains(p.Codigo))
+                .ToListAsync(ct);
+
+            var desiredPermIds = permisosCatalog.Select(p => p.PermisoId).ToHashSet();
+            var existingRolPermisos = await db.RolPermisos
+                .IgnoreQueryFilters()
+                .Where(rp => rp.RolId == rol.RolId)
+                .ToListAsync(ct);
+
+            foreach (var existing in existingRolPermisos)
+            {
+                existing.Activo = desiredPermIds.Contains(existing.PermisoId);
+                if (existing.Activo)
+                {
+                    existing.Eliminado = false;
+                    existing.UsuarioEliminacion = null;
+                    existing.FechaEliminacion = null;
+                }
+            }
+
+            var existingPermIds = existingRolPermisos.Select(rp => rp.PermisoId).ToHashSet();
+            foreach (var perm in permisosCatalog.Where(p => !existingPermIds.Contains(p.PermisoId)))
+            {
+                db.RolPermisos.Add(new RolPermiso
+                {
+                    RolId = rol.RolId,
+                    PermisoId = perm.PermisoId
+                });
+            }
+
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
 
         return new RolAdminDto(
-            rol.RolId,
+            rol!.RolId,
             rol.Codigo,
             rol.CodigoFront,
             rol.Nombre,

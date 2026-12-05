@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
@@ -73,9 +73,12 @@ public sealed class ReporteService(
         var hash = VerificationCodeGenerator.ComputeSha256Hex(bytes);
         var codigo = VerificationCodeGenerator.GenerateCode(data.Tipo, hash);
 
-        var pg = await db.ProyectoGestiones.FirstAsync(p => p.Cui == cui, ct);
-        var tipoExp = await db.TiposExportacion.FirstAsync(t => t.Codigo == data.Tipo, ct);
-        var fmtEntity = await db.FormatosReporte.FirstAsync(f => f.Codigo == formatoCodigo, ct);
+        var pg = await db.ProyectoGestiones.FirstOrDefaultAsync(p => p.Cui == cui, ct)
+            ?? throw new NotFoundException("Proyecto", cui);
+        var tipoExp = await db.TiposExportacion.FirstOrDefaultAsync(t => t.Codigo == data.Tipo, ct)
+            ?? throw new NotFoundException("TipoExportacion", data.Tipo);
+        var fmtEntity = await db.FormatosReporte.FirstOrDefaultAsync(f => f.Codigo == formatoCodigo, ct)
+            ?? throw new NotFoundException("FormatoReporte", formatoCodigo);
 
         var plantilla = await db.PlantillasDocumento.FirstOrDefaultAsync(p => p.Codigo == data.Tipo && p.EsVigente, ct);
         if (plantilla is null)
@@ -112,7 +115,7 @@ public sealed class ReporteService(
     {
         var t = (tipo ?? "cartera").Trim().ToLowerInvariant();
         if (t == "mira" && !currentUser.HasPermission(PermissionCodes.ReportesExportarMira))
-            throw new ForbiddenAccessException("Solo UPP y DirecciÃ³n Ejecutiva pueden exportar Cifras MIRA.", PermissionCodes.ReportesExportarMira);
+            throw new ForbiddenAccessException("Solo UPP y Dirección Ejecutiva pueden exportar Cifras MIRA.", PermissionCodes.ReportesExportarMira);
 
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
         var tipoCodigo = t switch { "riesgos" => "MRZ", "mira" => "MIR", _ => "CAR" };
@@ -123,10 +126,21 @@ public sealed class ReporteService(
         if (tipoCodigo == "MRZ")
         {
             headers = ["Codigo", "CUI", "Proyecto", "UO", "Probabilidad", "Impacto", "Puntaje", "Nivel", "Estado", "Evento"];
-            var risks = await db.Riesgos.AsNoTracking()
+            var risksQuery = db.Riesgos.AsNoTracking()
                 .Include(r => r.ProyectoGestion!).ThenInclude(pg => pg.UnidadOrganica)
                 .Include(r => r.EscalaProbabilidad).Include(r => r.EscalaImpacto)
                 .Include(r => r.NivelRiesgo).Include(r => r.EstadoRiesgo)
+                .AsQueryable();
+
+            if (!currentUser.HasGlobalScope)
+            {
+                if (currentUser.AllowedUnitIds.Count == 0)
+                    risksQuery = risksQuery.Where(_ => false);
+                else
+                    risksQuery = risksQuery.Where(r => r.ProyectoGestion != null && currentUser.AllowedUnitIds.Contains(r.ProyectoGestion.UnidadOrganicaId));
+            }
+
+            var risks = await risksQuery
                 .OrderByDescending(r => r.PuntajeCalculado)
                 .ToListAsync(ct);
             rows = risks.Select(r => (IReadOnlyList<string>)[
@@ -178,14 +192,16 @@ public sealed class ReporteService(
         var hash = VerificationCodeGenerator.ComputeSha256Hex(bytes);
         var codigo = VerificationCodeGenerator.GenerateCode(tipoCodigo, hash);
 
-        var tipoExp = await db.TiposExportacion.FirstAsync(x => x.Codigo == tipoCodigo, ct);
-        var fmtEntity = await db.FormatosReporte.FirstAsync(x => x.Codigo == fmtCodigo, ct);
+        var tipoExp = await db.TiposExportacion.FirstOrDefaultAsync(x => x.Codigo == tipoCodigo, ct)
+            ?? throw new NotFoundException("TipoExportacion", tipoCodigo);
+        var fmtEntity = await db.FormatosReporte.FirstOrDefaultAsync(x => x.Codigo == fmtCodigo, ct)
+            ?? throw new NotFoundException("FormatoReporte", fmtCodigo);
 
         db.Exportaciones.Add(new Exportacion
         {
             CodigoVerificacion = codigo,
             TipoExportacionId = tipoExp.TipoExportacionId,
-            Etiqueta = $"ExportaciÃ³n {tipoCodigo} ({rows.Count} filas)",
+            Etiqueta = $"Exportación {tipoCodigo} ({rows.Count} filas)",
             FormatoReporteId = fmtEntity.FormatoReporteId,
             FiltrosJson = "{}",
             FilasExportadas = rows.Count,
@@ -235,9 +251,19 @@ public sealed class ReporteService(
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var query = db.Exportaciones.AsNoTracking()
+        var expQuery = db.Exportaciones.AsNoTracking()
             .Include(e => e.TipoExportacion).Include(e => e.FormatoReporte).Include(e => e.Usuario)
-            .OrderByDescending(e => e.FechaCreacion);
+            .AsQueryable();
+
+        if (!currentUser.HasGlobalScope)
+        {
+            if (currentUser.AllowedUnitIds.Count == 0)
+                return new PagedResult<ExportacionBitacoraDto>([], page, pageSize, 0);
+
+            expQuery = expQuery.Where(e => e.UnidadOrganicaId.HasValue && currentUser.AllowedUnitIds.Contains(e.UnidadOrganicaId.Value));
+        }
+
+        var query = expQuery.OrderByDescending(e => e.FechaCreacion);
 
         var total = await query.CountAsync(ct);
         var items = await query.Skip((page - 1) * pageSize).Take(pageSize)

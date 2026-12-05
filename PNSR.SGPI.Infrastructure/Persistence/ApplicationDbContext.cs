@@ -76,6 +76,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<AnticipacionAlerta> AnticipacionesAlerta => Set<AnticipacionAlerta>();
     public DbSet<ReglaAlerta> ReglasAlerta => Set<ReglaAlerta>();
     public DbSet<PlantillaDocumento> PlantillasDocumento => Set<PlantillaDocumento>();
+    public DbSet<CalendarioCorte> CalendariosCorte => Set<CalendarioCorte>();
 
     // =========================================================================
     // [Ext] — 10 tablas
@@ -87,6 +88,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<LoteCarga> LotesCarga => Set<LoteCarga>();
     public DbSet<ErrorCarga> ErroresCarga => Set<ErrorCarga>();
     public DbSet<CacheSspProyecto> CacheSspProyectos => Set<CacheSspProyecto>();
+    public DbSet<CacheSspMonitoreoRaw> CacheSspMonitoreoRaw => Set<CacheSspMonitoreoRaw>();
     public DbSet<CacheMefPresupuesto> CacheMefPresupuestos => Set<CacheMefPresupuesto>();
     public DbSet<CacheCurvaSOficial> CacheCurvaSOficiales => Set<CacheCurvaSOficial>();
     public DbSet<StagingCarga> StagingCargas => Set<StagingCarga>();
@@ -120,6 +122,11 @@ public class ApplicationDbContext : DbContext
     public DbSet<NotificacionLectura> NotificacionLecturas => Set<NotificacionLectura>();
     public DbSet<GeneracionAyudaMemoria> GeneracionesAyudaMemoria => Set<GeneracionAyudaMemoria>();
     public DbSet<Exportacion> Exportaciones => Set<Exportacion>();
+    public DbSet<CorteCerrado> CortesCerrados => Set<CorteCerrado>();
+    public DbSet<ProyeccionMensual> ProyeccionesMensuales => Set<ProyeccionMensual>();
+    public DbSet<ProyeccionMensualSemana> ProyeccionMensualSemanas => Set<ProyeccionMensualSemana>();
+    public DbSet<CartaFianza> CartasFianza => Set<CartaFianza>();
+    public DbSet<Valorizacion> Valorizaciones => Set<Valorizacion>();
 
     // =========================================================================
     // [Aud] — 3 tablas
@@ -150,16 +157,16 @@ public class ApplicationDbContext : DbContext
 
     private void ApplyGlobalQueryFilters(ModelBuilder modelBuilder)
     {
-        // Filtro global de borrado lógico (!Eliminado) en todas las entidades ISoftDeletableEntity
+        // Filtro global de borrado lógico (!Eliminado) en todas las entidades ILogicalDeletable
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
-            if (typeof(ISoftDeletableEntity).IsAssignableFrom(entityType.ClrType)
+            if (typeof(ILogicalDeletable).IsAssignableFrom(entityType.ClrType)
                 && entityType.ClrType != typeof(ProyectoGestion)
                 && entityType.ClrType != typeof(Riesgo)
                 && entityType.ClrType != typeof(SeguimientoSemanal))
             {
                 var param = Expression.Parameter(entityType.ClrType, "e");
-                var prop = Expression.Property(param, nameof(ISoftDeletableEntity.Eliminado));
+                var prop = Expression.Property(param, nameof(ILogicalDeletable.Eliminado));
                 var filter = Expression.Lambda(Expression.Equal(prop, Expression.Constant(false)), param);
                 entityType.SetQueryFilter(filter);
             }

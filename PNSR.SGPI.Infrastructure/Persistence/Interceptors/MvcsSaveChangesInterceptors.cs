@@ -36,13 +36,14 @@ public sealed class SoftDeleteSaveChangesInterceptor(
         if (context is null) return;
         var now = timeProvider.GetUtcNow();
 
-        foreach (var entry in context.ChangeTracker.Entries<ISoftDeletableEntity>())
+        foreach (var entry in context.ChangeTracker.Entries<ILogicalDeletable>())
         {
             if (entry.State == EntityState.Deleted)
             {
                 entry.State = EntityState.Modified;
                 entry.Entity.Eliminado = true;
-                entry.Entity.Activo = false;
+                if (entry.Entity is ISoftDeletableEntity soft)
+                    soft.Activo = false;
                 entry.Entity.UsuarioEliminacion = currentUser.UsuarioId;
                 entry.Entity.FechaEliminacion = now;
             }
@@ -197,7 +198,7 @@ public sealed class AuditEventSaveChangesInterceptor(
 
             var accion = entry.State == EntityState.Added
                 ? "INSERT"
-                : (entry.Entity is ISoftDeletableEntity s && s.Eliminado ? "SOFT_DELETE" : "UPDATE");
+                : (entry.Entity is ILogicalDeletable s && s.Eliminado ? "SOFT_DELETE" : "UPDATE");
 
             var before = entry.State == EntityState.Modified
                 ? SerializeProperties(entry, original: true)

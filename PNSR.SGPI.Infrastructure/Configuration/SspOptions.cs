@@ -31,4 +31,7 @@ public sealed class SspOptions
 
     /// <summary>Límite de páginas por sincronización (configurable según el tamaño de cartera a sincronizar).</summary>
     public int MaxPagesGuard { get; set; } = 10;
+
+    /// <summary>Intervalo en minutos para refrescar en segundo plano el snapshot nacional SSP (tipo=1) del geovisor.</summary>
+    public int MonitoreoRefreshMinutes { get; set; } = 10;
 }

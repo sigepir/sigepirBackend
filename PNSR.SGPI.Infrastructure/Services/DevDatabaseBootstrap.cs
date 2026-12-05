@@ -57,33 +57,11 @@ public static class DevDatabaseBootstrap
                 }
             }
 
-            // 2. Si la caché SSP está vacía, disparar la sincronización inicial en segundo plano
-            //    sin bloquear el inicio del servidor HTTP ni /api/v1/auth/login.
-            if (!await db.CacheSspProyectos.AnyAsync(ct))
-            {
-                var scopeFactory = scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>();
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await using var bgScope = scopeFactory.CreateAsyncScope();
-                        var bgLogger = bgScope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DevDatabaseBootstrap");
-                        var sync = bgScope.ServiceProvider.GetRequiredService<ISincronizacionService>();
-                        var lote = await sync.EjecutarSyncAsync("SSP", null, CancellationToken.None);
-                        bgLogger.LogInformation(
-                            "DevBootstrap (background): sincronización inicial SSP completada ({Applied} proyectos).",
-                            lote.RegistrosAplicados);
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogWarning(ex, "DevBootstrap (background): error en sincronización inicial SSP.");
-                    }
-                });
-            }
+            // 2. La sincronización inicial de BD vacía se realiza desde SscpiMaintenanceBackgroundService con stoppingToken del host.
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "DevBootstrap omitido: asegúrese de ejecutar 01-modelo-datos.sql y 02-semillas-iniciales.sql en BD_SSCPI.");
+            logger.LogWarning(ex, "DevBootstrap omitido: asegúrese de ejecutar 00..06 en BD_SSCPI.");
         }
     }
 }

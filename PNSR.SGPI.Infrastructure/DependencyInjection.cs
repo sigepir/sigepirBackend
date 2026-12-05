@@ -1,6 +1,9 @@
 using System.Text;
+using System.Text.Json;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +44,8 @@ public static class DependencyInjection
         services.AddScoped<SoftDeleteSaveChangesInterceptor>();
         services.AddScoped<AuditFieldsSaveChangesInterceptor>();
         services.AddScoped<AuditEventSaveChangesInterceptor>();
+        services.AddSingleton<IPnsrMonitoreoCacheInvalidator, PnsrMonitoreoCacheInvalidator>();
+        services.AddSingleton<PnsrMonitoreoCacheInvalidationInterceptor>();
 
         services.AddDbContext<ApplicationDbContext>((sp, options) =>
         {
@@ -55,12 +60,24 @@ public static class DependencyInjection
             options.AddInterceptors(
                 sp.GetRequiredService<SoftDeleteSaveChangesInterceptor>(),
                 sp.GetRequiredService<AuditFieldsSaveChangesInterceptor>(),
-                sp.GetRequiredService<AuditEventSaveChangesInterceptor>());
+                sp.GetRequiredService<AuditEventSaveChangesInterceptor>(),
+                sp.GetRequiredService<PnsrMonitoreoCacheInvalidationInterceptor>());
         });
 
         // 4. Autenticación JWT Bearer + Políticas RBAC por permiso atómico
         var jwtSettings = configuration.GetSection("JwtSettings").Get<JwtSettings>()
             ?? throw new InvalidOperationException("La sección 'JwtSettings' no está configurada en el appsettings.");
+
+        var envName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
+        if (!envName.Equals("Development", StringComparison.OrdinalIgnoreCase)
+            && (string.IsNullOrWhiteSpace(jwtSettings.SecretKey)
+                || jwtSettings.SecretKey.Contains("CAMBIAR_EN_PRODUCCION", StringComparison.OrdinalIgnoreCase)
+                || jwtSettings.SecretKey.Length < 32))
+        {
+            throw new InvalidOperationException(
+                "JwtSettings:SecretKey no puede usar un valor placeholder ni tener menos de 32 caracteres fuera de Development.");
+        }
+
         services.AddSingleton(jwtSettings);
 
         services.AddAuthentication(options =>
@@ -70,7 +87,7 @@ public static class DependencyInjection
         })
         .AddJwtBearer(options =>
         {
-            options.RequireHttpsMetadata = false;
+            options.RequireHttpsMetadata = !envName.Equals("Development", StringComparison.OrdinalIgnoreCase);
             options.SaveToken = true;
             options.TokenValidationParameters = new TokenValidationParameters
             {
@@ -82,6 +99,46 @@ public static class DependencyInjection
                 ValidAudience = jwtSettings.Audience,
                 ValidateLifetime = true,
                 ClockSkew = TimeSpan.FromMinutes(1)
+            };
+            options.Events = new JwtBearerEvents
+            {
+                OnChallenge = async context =>
+                {
+                    context.HandleResponse();
+                    var traceId = context.HttpContext.Items.TryGetValue("CorrelationId", out var c)
+                        ? c?.ToString() : context.HttpContext.TraceIdentifier;
+                    var problem = new ProblemDetails
+                    {
+                        Type = "https://sscpi.pnsr.gob.pe/errors/unauthorized",
+                        Title = "No autorizado",
+                        Status = StatusCodes.Status401Unauthorized,
+                        Detail = "Token de autenticación ausente, inválido o expirado.",
+                        Instance = context.HttpContext.Request.Path
+                    };
+                    problem.Extensions["errorCode"] = "NO_AUTORIZADO";
+                    problem.Extensions["traceId"] = traceId;
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    context.Response.ContentType = "application/problem+json";
+                    await context.Response.WriteAsync(JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                },
+                OnForbidden = async context =>
+                {
+                    var traceId = context.HttpContext.Items.TryGetValue("CorrelationId", out var c)
+                        ? c?.ToString() : context.HttpContext.TraceIdentifier;
+                    var problem = new ProblemDetails
+                    {
+                        Type = "https://sscpi.pnsr.gob.pe/errors/forbidden",
+                        Title = "Acceso denegado",
+                        Status = StatusCodes.Status403Forbidden,
+                        Detail = "No cuenta con permisos suficientes para ejecutar esta operación.",
+                        Instance = context.HttpContext.Request.Path
+                    };
+                    problem.Extensions["errorCode"] = "PERMISO_INSUFICIENTE";
+                    problem.Extensions["traceId"] = traceId;
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    context.Response.ContentType = "application/problem+json";
+                    await context.Response.WriteAsync(JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                }
             };
         });
 
@@ -128,21 +185,14 @@ public static class DependencyInjection
             c.DefaultRequestHeaders.Add("Accept", "application/json");
             c.Timeout = TimeSpan.FromSeconds(30);
         });
-        services.AddHttpClient("PortalGisMvcsClient", c =>
-        {
-            c.BaseAddress = new Uri(GisArcGisService.PortalGisMvcsBaseUrl);
-            c.DefaultRequestHeaders.Add("Accept", "application/json");
-            c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) PNSR-SGPI-GIS/1.0");
-            c.Timeout = TimeSpan.FromSeconds(15);
-        });
 
-        // 6. Puertos de integración y adaptadores (SSP-MVCS como única fuente oficial de ISspClient)
+        // 6. Puertos de integración y adaptadores (SSP-MVCS como única fuente oficial de proyectos)
         services.AddScoped<ISspClient, SspMonitoreoSspClient>();
 
         services.AddScoped<IMefPublicDataClient, MefPublicDataClient>();
         services.AddScoped<IInviertePeClient, InviertePeClient>();
         services.AddScoped<ISeaceClient, SeaceOcdsClient>();
-        services.AddScoped<IGisService, GisArcGisService>();
+        services.AddScoped<IPnsrMonitoreoService, PnsrMonitoreoService>();
 
         var storageProvider = configuration["FileStorage:Provider"] ?? "LOCAL_DEV";
         if (storageProvider.Equals("GOOGLE_DRIVE", StringComparison.OrdinalIgnoreCase))
@@ -211,12 +261,17 @@ public static class DependencyInjection
         // Singleton: comparte la caché del JWT y el SemaphoreSlim entre todos los requests concurrentes
         services.AddSingleton<ISspTokenProvider, SspTokenProvider>();
 
-        // Typed HttpClient para GET /api/v1/pnsr/monitoreo (tipos 1 al 10)
+        // Typed HttpClient para GET /api/v1/pnsr/monitoreo (tipos 1 al 10) con descompresión gzip/br automática
         services.AddHttpClient<ISspMonitoreoClient, SspMonitoreoHttpClient>(client =>
         {
             client.BaseAddress = new Uri(normalizedBaseUrl);
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = timeout;
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         });
 
         services.AddScoped<ISspSincronizacionService, SspSincronizacionService>();

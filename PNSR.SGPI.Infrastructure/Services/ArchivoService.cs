@@ -28,7 +28,7 @@ public sealed class ArchivoService(
         var allowedMimes = JsonSerializer.Deserialize<List<string>>(mimeJson) ?? [];
 
         if (allowedMimes.Count > 0 && !allowedMimes.Contains(mimeType, StringComparer.OrdinalIgnoreCase))
-            throw new DomainRuleException("MIME_NO_PERMITIDO", $"El tipo de archivo '{mimeType}' no estÃ¡ permitido.");
+            throw new DomainRuleException("MIME_NO_PERMITIDO", $"El tipo de archivo '{mimeType}' no está permitido.");
 
         using var buffered = new MemoryStream();
         await content.CopyToAsync(buffered, ct);
@@ -38,6 +38,8 @@ public sealed class ArchivoService(
 
         if (!HasValidMagicBytes(bytes, mimeType))
             throw new DomainRuleException("ARCHIVO_FIRMA_INVALIDA", "La firma binaria (magic bytes) del archivo no corresponde al tipo MIME declarado.");
+
+        await EnsureEntityAccessAsync(entidadTipo, entidadId, ct);
 
         buffered.Position = 0;
         var tipoEv = await db.TiposEvidencia.FirstOrDefaultAsync(t => t.Codigo == tipoEvidenciaCodigo, ct)
@@ -76,10 +78,39 @@ public sealed class ArchivoService(
         var entity = await db.Archivos.AsNoTracking().FirstOrDefaultAsync(a => a.ArchivoId == archivoId, ct);
         if (entity is null) return null;
 
+        await EnsureEntityAccessAsync(entity.EntidadTipo, entity.EntidadId, ct);
+
         var stream = await fileStorage.DownloadAsync(entity.DriveFileId, ct);
         if (stream is null) return null;
 
         return (stream, entity.TipoMime, entity.NombreOriginal);
+    }
+
+    private async Task EnsureEntityAccessAsync(string entidadTipo, long entidadId, CancellationToken ct)
+    {
+        if (currentUser.HasGlobalScope)
+            return;
+
+        var tipo = (entidadTipo ?? string.Empty).Trim().ToUpperInvariant();
+        long? unitId = tipo switch
+        {
+            "PROYECTO" or "PROYECTO_GESTION" or "PROYECTOGESTION" => await db.ProyectoGestiones.AsNoTracking()
+                .Where(p => p.ProyectoGestionId == entidadId).Select(p => (long?)p.UnidadOrganicaId).FirstOrDefaultAsync(ct),
+            "SEGUIMIENTO" or "SEGUIMIENTO_SEMANAL" => await db.SeguimientosSemanales.AsNoTracking()
+                .Where(s => s.SeguimientoSemanalId == entidadId).Select(s => s.ProyectoGestion != null ? (long?)s.ProyectoGestion.UnidadOrganicaId : null).FirstOrDefaultAsync(ct),
+            "RIESGO" => await db.Riesgos.AsNoTracking()
+                .Where(r => r.RiesgoId == entidadId).Select(r => r.ProyectoGestion != null ? (long?)r.ProyectoGestion.UnidadOrganicaId : null).FirstOrDefaultAsync(ct),
+            "PLAN_ACCION" or "PLANACCION" => await db.PlanAcciones.AsNoTracking()
+                .Where(a => a.PlanAccionId == entidadId).Select(a => a.Riesgo != null && a.Riesgo.ProyectoGestion != null ? (long?)a.Riesgo.ProyectoGestion.UnidadOrganicaId : null).FirstOrDefaultAsync(ct),
+            "COMPROMISO" => await db.Compromisos.AsNoTracking()
+                .Where(c => c.CompromisoId == entidadId).Select(c => c.ProyectoGestion != null ? (long?)c.ProyectoGestion.UnidadOrganicaId : null).FirstOrDefaultAsync(ct),
+            "PRIORIZACION" => await db.Priorizaciones.AsNoTracking()
+                .Where(p => p.PriorizacionId == entidadId).Select(p => p.ProyectoGestion != null ? (long?)p.ProyectoGestion.UnidadOrganicaId : null).FirstOrDefaultAsync(ct),
+            _ => null
+        };
+
+        if (unitId.HasValue && !currentUser.AllowedUnitIds.Contains(unitId.Value))
+            throw new ForbiddenAccessException("No tiene acceso al archivo solicitado por alcance de unidad orgánica.");
     }
 
     public async Task<int> VerifyPendingFilesAsync(CancellationToken ct = default)

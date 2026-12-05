@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
@@ -174,161 +176,170 @@ public sealed class CatalogoAndParametroService(
         var now = timeProvider.GetUtcNow();
         var today = DateOnly.FromDateTime(now.UtcDateTime);
 
-        if (request.Parametros is not null)
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            var keys = request.Parametros.Keys.ToList();
-            var existing = await db.Parametros.Where(p => keys.Contains(p.Clave)).ToListAsync(ct);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-            foreach (var p in existing)
+            if (request.Parametros is not null)
             {
-                var newVal = request.Parametros[p.Clave];
-                if (p.Valor == newVal) continue;
+                var keys = request.Parametros.Keys.ToList();
+                var existing = await db.Parametros.Where(p => keys.Contains(p.Clave)).ToListAsync(ct);
 
-                db.ParametroHistoriales.Add(new ParametroHistorial
+                foreach (var p in existing)
                 {
-                    ParametroId = p.ParametroId,
-                    ValorAnterior = p.Valor,
-                    ValorNuevo = newVal,
-                    Motivo = request.Motivo ?? "Actualización desde Parámetros",
-                    UsuarioId = currentUser.UsuarioId,
-                    FechaCreacion = now
-                });
+                    var newVal = request.Parametros[p.Clave];
+                    ValidateParameterValue(p.Clave, p.TipoValor, newVal);
+                    if (p.Valor == newVal) continue;
 
-                p.Valor = newVal;
-            }
-        }
+                    db.ParametroHistoriales.Add(new ParametroHistorial
+                    {
+                        ParametroId = p.ParametroId,
+                        ValorAnterior = p.Valor,
+                        ValorNuevo = newVal,
+                        Motivo = request.Motivo ?? "Actualización desde Parámetros",
+                        UsuarioId = currentUser.UsuarioId,
+                        FechaCreacion = now
+                    });
 
-        if (request.EscalasProbabilidad is not null)
-        {
-            var escalas = await db.EscalasProbabilidad.ToListAsync(ct);
-            foreach (var e in escalas)
-            {
-                if (request.EscalasProbabilidad.TryGetValue(e.Codigo, out var v)
-                    || request.EscalasProbabilidad.TryGetValue(e.Etiqueta, out v))
-                {
-                    if (v <= 0 || v > 1) throw new DomainRuleException("ESCALA_INVALIDA", $"Valor de probabilidad inválido: {v}");
-                    e.ValorNumerico = v;
+                    p.Valor = newVal;
                 }
             }
-        }
 
-        if (request.EscalasImpacto is not null)
-        {
-            var escalas = await db.EscalasImpacto.ToListAsync(ct);
-            foreach (var e in escalas)
+            if (request.EscalasProbabilidad is not null)
             {
-                if (request.EscalasImpacto.TryGetValue(e.Codigo, out var v)
-                    || request.EscalasImpacto.TryGetValue(e.Etiqueta, out v))
+                var escalas = await db.EscalasProbabilidad.ToListAsync(ct);
+                foreach (var e in escalas)
                 {
-                    if (v <= 0 || v > 1) throw new DomainRuleException("ESCALA_INVALIDA", $"Valor de impacto inválido: {v}");
-                    e.ValorNumerico = v;
-                }
-            }
-        }
-
-        if (request.CorteBajaMax.HasValue && request.CorteAltaMin.HasValue)
-        {
-            if (request.CorteBajaMax.Value <= 0 || request.CorteBajaMax.Value >= request.CorteAltaMin.Value || request.CorteAltaMin.Value > 1)
-                throw new DomainRuleException("UMBRAL_RIESGO_INVALIDO", "Debe cumplirse 0 < CorteBajaMax < CorteAltaMin <= 1.");
-
-            var vigente = await db.UmbralesRiesgo.Where(u => u.Activo && u.FechaFinVigencia == null).FirstOrDefaultAsync(ct);
-            if (vigente is not null)
-            {
-                vigente.CorteBajaMax = request.CorteBajaMax.Value;
-                vigente.CorteAltaMin = request.CorteAltaMin.Value;
-            }
-            else
-            {
-                db.UmbralesRiesgo.Add(new UmbralRiesgo
-                {
-                    Codigo = $"UMBRAL_{today:yyyyMMdd}",
-                    CorteBajaMax = request.CorteBajaMax.Value,
-                    CorteAltaMin = request.CorteAltaMin.Value,
-                    FechaInicioVigencia = today
-                });
-            }
-        }
-
-        if (request.Anticipaciones is not null)
-        {
-            foreach (var ant in request.Anticipaciones)
-            {
-                if (ant.DiasHito <= 0 || ant.DiasAccion <= 0)
-                    throw new DomainRuleException("ANTICIPACION_INVALIDA", "Los días de anticipación deben ser mayores a 0.");
-
-                if (!string.IsNullOrWhiteSpace(ant.UnidadCodigo))
-                {
-                    var uo = await db.UnidadesOrganicas.FirstOrDefaultAsync(u => u.Codigo == ant.UnidadCodigo, ct)
-                        ?? throw new NotFoundException("UnidadOrganica", ant.UnidadCodigo);
-
-                    var existing = await db.AnticipacionesAlerta
-                        .FirstOrDefaultAsync(a => a.UnidadOrganicaId == uo.UnidadOrganicaId && a.ProyectoGestionId == null, ct);
-
-                    if (existing is not null)
+                    if (request.EscalasProbabilidad.TryGetValue(e.Codigo, out var v)
+                        || request.EscalasProbabilidad.TryGetValue(e.Etiqueta, out v))
                     {
-                        existing.DiasHito = ant.DiasHito;
-                        existing.DiasAccion = ant.DiasAccion;
-                    }
-                    else
-                    {
-                        db.AnticipacionesAlerta.Add(new AnticipacionAlerta
-                        {
-                            UnidadOrganicaId = uo.UnidadOrganicaId,
-                            DiasHito = ant.DiasHito,
-                            DiasAccion = ant.DiasAccion
-                        });
-                    }
-                }
-                else if (!string.IsNullOrWhiteSpace(ant.Cui))
-                {
-                    var pg = await db.ProyectoGestiones.FirstOrDefaultAsync(p => p.Cui == ant.Cui, ct)
-                        ?? throw new NotFoundException("ProyectoGestion", ant.Cui);
-
-                    var existing = await db.AnticipacionesAlerta
-                        .FirstOrDefaultAsync(a => a.ProyectoGestionId == pg.ProyectoGestionId && a.UnidadOrganicaId == null, ct);
-
-                    if (existing is not null)
-                    {
-                        existing.DiasHito = ant.DiasHito;
-                        existing.DiasAccion = ant.DiasAccion;
-                    }
-                    else
-                    {
-                        db.AnticipacionesAlerta.Add(new AnticipacionAlerta
-                        {
-                            ProyectoGestionId = pg.ProyectoGestionId,
-                            DiasHito = ant.DiasHito,
-                            DiasAccion = ant.DiasAccion
-                        });
+                        if (v <= 0 || v > 1) throw new DomainRuleException("ESCALA_INVALIDA", $"Valor de probabilidad inválido: {v}");
+                        e.ValorNumerico = v;
                     }
                 }
             }
-        }
 
-        if (request.NuevasCategoriasRiesgo is not null)
-        {
-            var maxOrden = await db.CategoriasRiesgo.Select(c => (int?)c.OrdenVisual).MaxAsync(ct) ?? 140;
-            foreach (var raw in request.NuevasCategoriasRiesgo.Where(s => !string.IsNullOrWhiteSpace(s)))
+            if (request.EscalasImpacto is not null)
             {
-                var desc = MasterTextNormalizer.ToUpperAsciiSpanish(raw);
-                var cod = desc.Replace(' ', '_');
-                if (cod.Length > 50) cod = cod[..50];
-
-                var exists = await db.CategoriasRiesgo.AnyAsync(c => c.Codigo == cod || c.Descripcion == desc, ct);
-                if (!exists)
+                var escalas = await db.EscalasImpacto.ToListAsync(ct);
+                foreach (var e in escalas)
                 {
-                    maxOrden += 10;
-                    db.CategoriasRiesgo.Add(new CategoriaRiesgo
+                    if (request.EscalasImpacto.TryGetValue(e.Codigo, out var v)
+                        || request.EscalasImpacto.TryGetValue(e.Etiqueta, out v))
                     {
-                        Codigo = cod,
-                        Descripcion = desc,
-                        OrdenVisual = maxOrden
+                        if (v <= 0 || v > 1) throw new DomainRuleException("ESCALA_INVALIDA", $"Valor de impacto inválido: {v}");
+                        e.ValorNumerico = v;
+                    }
+                }
+            }
+
+            if (request.CorteBajaMax.HasValue && request.CorteAltaMin.HasValue)
+            {
+                if (request.CorteBajaMax.Value <= 0 || request.CorteBajaMax.Value >= request.CorteAltaMin.Value || request.CorteAltaMin.Value > 1)
+                    throw new DomainRuleException("UMBRAL_RIESGO_INVALIDO", "Debe cumplirse 0 < CorteBajaMax < CorteAltaMin <= 1.");
+
+                var vigente = await db.UmbralesRiesgo.Where(u => u.Activo && u.FechaFinVigencia == null).FirstOrDefaultAsync(ct);
+                if (vigente is not null)
+                {
+                    vigente.CorteBajaMax = request.CorteBajaMax.Value;
+                    vigente.CorteAltaMin = request.CorteAltaMin.Value;
+                }
+                else
+                {
+                    db.UmbralesRiesgo.Add(new UmbralRiesgo
+                    {
+                        Codigo = $"UMBRAL_{today:yyyyMMdd}",
+                        CorteBajaMax = request.CorteBajaMax.Value,
+                        CorteAltaMin = request.CorteAltaMin.Value,
+                        FechaInicioVigencia = today
                     });
                 }
             }
-        }
 
-        await db.SaveChangesAsync(ct);
+            if (request.Anticipaciones is not null)
+            {
+                foreach (var ant in request.Anticipaciones)
+                {
+                    if (ant.DiasHito <= 0 || ant.DiasAccion <= 0)
+                        throw new DomainRuleException("ANTICIPACION_INVALIDA", "Los días de anticipación deben ser mayores a 0.");
+
+                    if (!string.IsNullOrWhiteSpace(ant.UnidadCodigo))
+                    {
+                        var uo = await db.UnidadesOrganicas.FirstOrDefaultAsync(u => u.Codigo == ant.UnidadCodigo, ct)
+                            ?? throw new NotFoundException("UnidadOrganica", ant.UnidadCodigo);
+
+                        var existing = await db.AnticipacionesAlerta
+                            .FirstOrDefaultAsync(a => a.UnidadOrganicaId == uo.UnidadOrganicaId && a.ProyectoGestionId == null, ct);
+
+                        if (existing is not null)
+                        {
+                            existing.DiasHito = ant.DiasHito;
+                            existing.DiasAccion = ant.DiasAccion;
+                        }
+                        else
+                        {
+                            db.AnticipacionesAlerta.Add(new AnticipacionAlerta
+                            {
+                                UnidadOrganicaId = uo.UnidadOrganicaId,
+                                DiasHito = ant.DiasHito,
+                                DiasAccion = ant.DiasAccion
+                            });
+                        }
+                    }
+                    else if (!string.IsNullOrWhiteSpace(ant.Cui))
+                    {
+                        var pg = await db.ProyectoGestiones.FirstOrDefaultAsync(p => p.Cui == ant.Cui, ct)
+                            ?? throw new NotFoundException("ProyectoGestion", ant.Cui);
+
+                        var existing = await db.AnticipacionesAlerta
+                            .FirstOrDefaultAsync(a => a.ProyectoGestionId == pg.ProyectoGestionId && a.UnidadOrganicaId == null, ct);
+
+                        if (existing is not null)
+                        {
+                            existing.DiasHito = ant.DiasHito;
+                            existing.DiasAccion = ant.DiasAccion;
+                        }
+                        else
+                        {
+                            db.AnticipacionesAlerta.Add(new AnticipacionAlerta
+                            {
+                                ProyectoGestionId = pg.ProyectoGestionId,
+                                DiasHito = ant.DiasHito,
+                                DiasAccion = ant.DiasAccion
+                            });
+                        }
+                    }
+                }
+            }
+
+            if (request.NuevasCategoriasRiesgo is not null)
+            {
+                var maxOrden = await db.CategoriasRiesgo.Select(c => (int?)c.OrdenVisual).MaxAsync(ct) ?? 140;
+                foreach (var raw in request.NuevasCategoriasRiesgo.Where(s => !string.IsNullOrWhiteSpace(s)))
+                {
+                    var desc = MasterTextNormalizer.ToUpperAsciiSpanish(raw);
+                    var cod = desc.Replace(' ', '_');
+                    if (cod.Length > 50) cod = cod[..50];
+
+                    var exists = await db.CategoriasRiesgo.AnyAsync(c => c.Codigo == cod || c.Descripcion == desc, ct);
+                    if (!exists)
+                    {
+                        maxOrden += 10;
+                        db.CategoriasRiesgo.Add(new CategoriaRiesgo
+                        {
+                            Codigo = cod,
+                            Descripcion = desc,
+                            OrdenVisual = maxOrden
+                        });
+                    }
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
+
         parameterCache.InvalidateAll();
         return await GetConfigAsync(ct);
     }
@@ -351,5 +362,150 @@ public sealed class CatalogoAndParametroService(
         await db.SaveChangesAsync(ct);
         parameterCache.InvalidateAll();
         return await GetEscalasRiesgoAsync(ct);
+    }
+
+    public async Task<CalendarioCortesDto> GetCalendarioCortesAsync(CancellationToken ct = default)
+    {
+        var cal = await db.CalendariosCorte.AsNoTracking()
+            .OrderBy(c => c.CalendarioCorteId)
+            .FirstOrDefaultAsync(c => c.Codigo == "DEFAULT", ct)
+            ?? await db.CalendariosCorte.AsNoTracking().OrderBy(c => c.CalendarioCorteId).FirstOrDefaultAsync(ct);
+
+        if (cal is null)
+            return new CalendarioCortesDto(1, "08:00", 3, "18:00", 2, "18:00", []);
+
+        return new CalendarioCortesDto(
+            cal.DiaAperturaSemanal,
+            cal.HoraAperturaSemanal,
+            cal.DiaCierreSemanal,
+            cal.HoraCierreSemanal,
+            cal.DiasAntesCierreMes,
+            cal.HoraCierreMensual,
+            ParseFeriados(cal.FeriadosJson));
+    }
+
+    public async Task<CalendarioCortesDto> UpdateCalendarioCortesAsync(
+        UpdateCalendarioCortesRequest request, CancellationToken ct = default)
+    {
+        if (request.SemA is < 1 or > 7 || request.SemV is < 1 or > 7)
+            throw new DomainRuleException("CALENDARIO_DIA_INVALIDO", "Los días semanales de apertura y cierre deben estar entre 1 (Lunes) y 7 (Domingo).");
+        if (request.MenN is < 1 or > 15)
+            throw new DomainRuleException("CALENDARIO_CIERRE_MES_INVALIDO", "Los días antes de cierre mensual deben estar entre 1 y 15.");
+
+        ValidateHora(request.SemAH, "SemAH");
+        ValidateHora(request.SemVH, "SemVH");
+        ValidateHora(request.MenH, "MenH");
+
+        var feriados = (request.Feriados ?? [])
+            .Select(f => f.Trim())
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(f => f, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var f in feriados)
+        {
+            if (!DateOnly.TryParseExact(f, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                throw new DomainRuleException("FERIADO_INVALIDO", $"La fecha de feriado '{f}' debe tener formato yyyy-MM-dd.");
+        }
+
+        var feriadosJson = JsonSerializer.Serialize(feriados);
+        var cal = await db.CalendariosCorte
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.Codigo == "DEFAULT", ct)
+            ?? await db.CalendariosCorte.IgnoreQueryFilters().OrderBy(c => c.CalendarioCorteId).FirstOrDefaultAsync(ct);
+
+        if (cal is null)
+        {
+            cal = new CalendarioCorte
+            {
+                Codigo = "DEFAULT",
+                DiaAperturaSemanal = request.SemA,
+                HoraAperturaSemanal = request.SemAH.Trim(),
+                DiaCierreSemanal = request.SemV,
+                HoraCierreSemanal = request.SemVH.Trim(),
+                DiasAntesCierreMes = request.MenN,
+                HoraCierreMensual = request.MenH.Trim(),
+                FeriadosJson = feriadosJson,
+                Activo = true
+            };
+            db.CalendariosCorte.Add(cal);
+        }
+        else
+        {
+            cal.Eliminado = false;
+            cal.UsuarioEliminacion = null;
+            cal.FechaEliminacion = null;
+            cal.Activo = true;
+            cal.DiaAperturaSemanal = request.SemA;
+            cal.HoraAperturaSemanal = request.SemAH.Trim();
+            cal.DiaCierreSemanal = request.SemV;
+            cal.HoraCierreSemanal = request.SemVH.Trim();
+            cal.DiasAntesCierreMes = request.MenN;
+            cal.HoraCierreMensual = request.MenH.Trim();
+            cal.FeriadosJson = feriadosJson;
+        }
+
+        await db.SaveChangesAsync(ct);
+        parameterCache.InvalidateAll();
+
+        return new CalendarioCortesDto(
+            cal.DiaAperturaSemanal, cal.HoraAperturaSemanal,
+            cal.DiaCierreSemanal, cal.HoraCierreSemanal,
+            cal.DiasAntesCierreMes, cal.HoraCierreMensual,
+            feriados);
+    }
+
+    private static void ValidateParameterValue(string clave, string tipoValor, string value)
+    {
+        var tipo = (tipoValor ?? string.Empty).Trim().ToUpperInvariant();
+        switch (tipo)
+        {
+            case "DATE":
+                if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    throw new DomainRuleException("PARAMETRO_VALOR_INVALIDO", $"El parámetro '{clave}' requiere una fecha válida en formato yyyy-MM-dd.");
+                break;
+            case "INTEGER":
+                if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                    throw new DomainRuleException("PARAMETRO_VALOR_INVALIDO", $"El parámetro '{clave}' requiere un número entero válido.");
+                break;
+            case "DECIMAL":
+                if (!decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out _))
+                    throw new DomainRuleException("PARAMETRO_VALOR_INVALIDO", $"El parámetro '{clave}' requiere un decimal válido.");
+                break;
+            case "BOOLEAN":
+                if (!string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) && !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
+                    throw new DomainRuleException("PARAMETRO_VALOR_INVALIDO", $"El parámetro '{clave}' requiere 'true' o 'false'.");
+                break;
+            case "JSON":
+                try
+                {
+                    using var _ = JsonDocument.Parse(value);
+                }
+                catch (JsonException)
+                {
+                    throw new DomainRuleException("PARAMETRO_VALOR_INVALIDO", $"El parámetro '{clave}' requiere JSON válido.");
+                }
+                break;
+        }
+    }
+
+    private static void ValidateHora(string hora, string campo)
+    {
+        if (!TimeOnly.TryParseExact((hora ?? string.Empty).Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            throw new DomainRuleException("HORA_INVALIDA", $"El campo '{campo}' debe tener formato HH:mm.");
+    }
+
+    private static IReadOnlyList<string> ParseFeriados(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PNSR.SGPI.Application.DTOs.Ssp;
@@ -18,6 +19,7 @@ public sealed partial class SspMonitoreoSspClient(
     ISspSincronizacionService sspSyncService,
     IOptions<SspOptions> optionsAccessor,
     IParameterCache parameterCache,
+    IMemoryCache memoryCache,
     TimeProvider timeProvider,
     ILogger<SspMonitoreoSspClient> logger) : ISspClient
 {
@@ -52,9 +54,8 @@ public sealed partial class SspMonitoreoSspClient(
         }
     }
 
+    public const string CacheKey = "ssp:monitoreo:projects";
     private static readonly SemaphoreSlim CacheLock = new(1, 1);
-    private static IReadOnlyList<SspProjectPayload>? _cachedProjects;
-    private static DateTimeOffset _cachedAt = DateTimeOffset.MinValue;
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(3);
 
     public async Task<IReadOnlyList<SspProjectPayload>> FetchProjectsAsync(
@@ -68,8 +69,7 @@ public sealed partial class SspMonitoreoSspClient(
             return [];
         }
 
-        var now = timeProvider.GetUtcNow();
-        if (updatedSince is null && _cachedProjects is { Count: > 0 } cached && (now - _cachedAt) < CacheTtl)
+        if (updatedSince is null && memoryCache.TryGetValue(CacheKey, out IReadOnlyList<SspProjectPayload>? cached) && cached is { Count: > 0 })
         {
             return cached;
         }
@@ -77,8 +77,7 @@ public sealed partial class SspMonitoreoSspClient(
         await CacheLock.WaitAsync(ct);
         try
         {
-            now = timeProvider.GetUtcNow();
-            if (updatedSince is null && _cachedProjects is { Count: > 0 } cachedAfterLock && (now - _cachedAt) < CacheTtl)
+            if (updatedSince is null && memoryCache.TryGetValue(CacheKey, out IReadOnlyList<SspProjectPayload>? cachedAfterLock) && cachedAfterLock is { Count: > 0 })
             {
                 return cachedAfterLock;
             }
@@ -162,11 +161,14 @@ public sealed partial class SspMonitoreoSspClient(
 
             if (result.Count > 0)
             {
-                _cachedProjects = result;
-                _cachedAt = timeProvider.GetUtcNow();
+                memoryCache.Set(CacheKey, result, CacheTtl);
             }
 
             return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -253,7 +255,7 @@ public sealed partial class SspMonitoreoSspClient(
         var etapaCodigo = MapEtapa(g.TipoProyecto, av?.Estado, av?.SubEstado);
         var modalidadCodigo = MapModalidad(g.ModalidadFinanciamiento, cont?.TipoEjecuccion, cont?.ConvenioNe);
         // EXCLUSIÓN TEMPORAL: No se clasifica como PARALIZADA con lógica de paralizados mientras el módulo SSP está en modificación
-        var estadoCodigo = MapEstadoSinParalizados(av?.Estado, av?.SubEstado);
+        var estadoCodigo = MapEstadoSinParalizados(av?.Estado, av?.SubEstado, av?.EstadoEjecucion);
 
         var costoInversion = fin?.CostoActual ?? fin?.MontoConvenio ?? cont?.MontoContratado ?? 0m;
         var pia = fin?.MontoPorPia ?? 0m;
@@ -403,10 +405,10 @@ public sealed partial class SspMonitoreoSspClient(
             Mes: 0,
             Pia: pia,
             Pim: pim,
-            Certificado: pim > 0m ? Math.Max(dev, pim) : 0m,
-            Comprometido: dev,
+            Certificado: 0m,
+            Comprometido: 0m,
             Devengado: dev,
-            Girado: dev,
+            Girado: 0m,
             EstadoSsi: fin?.EstadoPip ?? av?.Estado ?? "ACTIVO",
             FechaCorte: fechaCorte);
 
@@ -585,8 +587,14 @@ public sealed partial class SspMonitoreoSspClient(
             return false;
 
         var estadoPip = (fin?.EstadoPip ?? string.Empty).Trim().ToUpperInvariant();
-        if (!string.IsNullOrEmpty(estadoPip) && !estadoPip.Contains("ACTIV") && !estadoPip.Contains("VIABL"))
-            return false;
+        if (!string.IsNullOrEmpty(estadoPip))
+        {
+            if (estadoPip.Contains("DESACTIV") || estadoPip.Contains("INACTIV") || estadoPip.Contains("CERRAD"))
+                return false;
+
+            if (!estadoPip.Contains("ACTIV") && !estadoPip.Contains("VIABL"))
+                return false;
+        }
 
         var estadoTxt = $"{av?.Estado} {av?.SubEstado} {av?.EstadoEjecucion}".ToUpperInvariant();
         if (estadoTxt.Contains("CONCLUID") ||
@@ -598,7 +606,11 @@ public sealed partial class SspMonitoreoSspClient(
             estadoTxt.Contains("ANULAD") ||
             estadoTxt.Contains("CANCELAD") ||
             estadoTxt.Contains("FINALIZAD") ||
-            estadoTxt.Contains("INACTIV"))
+            estadoTxt.Contains("INACTIV") ||
+            estadoTxt.Contains("CONVENIO RESUELTO") ||
+            estadoTxt.Contains("CONTRATO RESUELTO") ||
+            estadoTxt.Contains("TRANSFERENCIA") ||
+            estadoTxt.Contains("POST EJECUCI"))
         {
             return false;
         }
@@ -622,10 +634,11 @@ public sealed partial class SspMonitoreoSspClient(
         return "CONTRATA";
     }
 
-    private static string MapEstadoSinParalizados(string? estado, string? subEstado)
+    private static string MapEstadoSinParalizados(string? estado, string? subEstado, string? estadoEjecucion)
     {
-        var txt = $"{estado} {subEstado}".ToUpperInvariant();
-        if (txt.Contains("SUSPEND")) return "SUSPENDIDA";
+        var txt = $"{estado} {subEstado} {estadoEjecucion}".ToUpperInvariant();
+        if (txt.Contains("SUSPEND") || txt.Contains("SUSPENS")) return "SUSPENDIDA";
+        if (txt.Contains("ELABORACI") || txt.Contains("FORMULACI")) return "EN_ELABORACION";
         return "EN_EJECUCION";
     }
 }

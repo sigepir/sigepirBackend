@@ -63,47 +63,11 @@ public sealed class MefPublicDataClient(
                         results.Add(new MefPresupuestoPayload(cui, anio, 0, pia, pim, cert, comp, dev, gir, "ACTIVO", today));
                     }
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
                     logger.LogWarning(ex, "Error consultando CKAN Datos Abiertos MEF para CUI {Cui}", cui);
                 }
-            }
-        }
-
-        // Si CKAN no está configurado o no devolvió resultados, consultar en vivo los servicios JSON de OGEI-MVCS / SSI InvierteWS
-        if (results.Count == 0 && httpClientFactory is not null)
-        {
-            try
-            {
-                var ogeiClient = httpClientFactory.CreateClient("PortalGisMvcsClient");
-                var invUrl = $"OGEI/Mapa_Inversiones_MEF/MapServer/0/query?where={Uri.EscapeDataString("programa='PNSR'")}&outFields=producto_proyecto,estado,subestado,monto_pia,monto_pim,monto_certificado,monto_comprometido_anual,monto_devengado,monto_girado&returnGeometry=false&resultRecordCount=1000&f=json";
-                using var doc = await ogeiClient.GetFromJsonAsync<JsonDocument>(invUrl, ct);
-                if (doc is not null && doc.RootElement.TryGetProperty("features", out var features) && features.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var feat in features.EnumerateArray())
-                    {
-                        if (!feat.TryGetProperty("attributes", out var attr)) continue;
-                        var cuiRaw = ReadString(attr, "producto_proyecto");
-                        if (string.IsNullOrWhiteSpace(cuiRaw) || !cuiSet.Contains(cuiRaw)) continue;
-
-                        results.Add(new MefPresupuestoPayload(
-                            Cui: cuiRaw,
-                            Anio: anio,
-                            Mes: 0,
-                            Pia: ReadDecimal(attr, "monto_pia"),
-                            Pim: ReadDecimal(attr, "monto_pim"),
-                            Certificado: ReadDecimal(attr, "monto_certificado"),
-                            Comprometido: ReadDecimal(attr, "monto_comprometido_anual"),
-                            Devengado: ReadDecimal(attr, "monto_devengado"),
-                            Girado: ReadDecimal(attr, "monto_girado"),
-                            EstadoSsi: ReadString(attr, "subestado") ?? ReadString(attr, "estado") ?? "ACTIVO",
-                            FechaCorte: today));
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "No se pudo consultar el respaldo presupuestal SIAF desde OGEI-MVCS.");
             }
         }
 
@@ -187,7 +151,7 @@ public sealed class InviertePeClient(
     {
         var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
         var list = new List<InvierteF12BPayload>();
-        var validCuis = cuis.Where(c => Cui.TryCreate(c, out _)).Distinct().Take(25).ToList();
+        var validCuis = cuis.Where(c => Cui.TryCreate(c, out _)).Distinct().ToList();
         if (validCuis.Count == 0 || httpClientFactory is null) return list;
 
         var ssiClient = httpClientFactory.CreateClient("InvierteSsiWsClient");
@@ -204,15 +168,17 @@ public sealed class InviertePeClient(
                     continue;
 
                 var first = doc.RootElement[0];
-                var avFin = MefPublicDataClient.ReadDecimal(first, "PORC_AVANCE_EJEC");
-                var avFis = MefPublicDataClient.ReadDecimal(first, "AVANCE_FISICO");
-                var avance = avFis > 0m ? avFis : (avFin > 0m ? Math.Round(Math.Min(100m, avFin), 2) : (decimal?)null);
-                var estado = MefPublicDataClient.ReadString(first, "ULT_EST_SITUACIONAL")
+                var avFis = MefPublicDataClient.ReadDecimal(first, "PORC_AVANCE_FIS");
+                var avFisAlt = avFis > 0m ? avFis : MefPublicDataClient.ReadDecimal(first, "AVANCE_FISICO");
+                decimal? avance = avFisAlt > 0m ? Math.Round(Math.Clamp(avFisAlt, 0m, 100m), 2) : null;
+                var estado = MefPublicDataClient.ReadString(first, "ULT_ESTADO_SITUACIONAL")
+                             ?? MefPublicDataClient.ReadString(first, "ULT_EST_SITUACIONAL")
                              ?? MefPublicDataClient.ReadString(first, "REG_SEGUIMIENTO")
                              ?? "ACTIVO";
 
                 list.Add(new InvierteF12BPayload(cui, avance, estado, today));
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Error consultando InvierteWS Formato 12-B para CUI {Cui}", cui);

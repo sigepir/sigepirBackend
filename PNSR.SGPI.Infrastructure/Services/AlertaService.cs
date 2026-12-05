@@ -27,8 +27,11 @@ public sealed class AlertaService(
             .Include(a => a.ProyectoGestion!).ThenInclude(pg => pg.UnidadOrganica)
             .Where(a => a.Vigente);
 
-        if (!currentUser.HasGlobalScope && currentUser.AllowedUnitIds.Count > 0)
+        if (!currentUser.HasGlobalScope)
         {
+            if (currentUser.AllowedUnitIds.Count == 0)
+                return new AlertasResumenResponse(0, 0, 0, 0, []);
+
             query = query.Where(a => a.ProyectoGestion != null && currentUser.AllowedUnitIds.Contains(a.ProyectoGestion.UnidadOrganicaId));
         }
 
@@ -44,7 +47,7 @@ public sealed class AlertaService(
             a.ProyectoGestion?.UnidadOrganica?.Codigo ?? string.Empty,
             a.Texto, a.Situacion, a.FechaReferencia,
             a.RiesgoId, a.PlanAccionId, a.HitoId, a.ContrasteFuenteId))
-            .OrderBy(a => a.Severidad switch { "CrÃ­tica" => 0, "Alta" => 1, _ => 2 })
+            .OrderBy(a => a.Severidad switch { "Crítica" => 0, "Alta" => 1, _ => 2 })
             .ThenBy(a => a.Codigo)
             .ToList();
 
@@ -54,7 +57,7 @@ public sealed class AlertaService(
 
         return new AlertasResumenResponse(
             filtered.Count,
-            mapped.Count(a => a.Severidad == "CrÃ­tica"),
+            mapped.Count(a => a.Severidad == "Crítica"),
             mapped.Count(a => a.Severidad == "Alta"),
             mapped.Count(a => a.Severidad == "Media"),
             filtered);

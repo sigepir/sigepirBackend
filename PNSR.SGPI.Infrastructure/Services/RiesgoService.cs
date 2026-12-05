@@ -29,8 +29,11 @@ public sealed class RiesgoService(
             .Include(r => r.PlanAcciones)
             .AsQueryable();
 
-        if (!currentUser.HasGlobalScope && currentUser.AllowedUnitIds.Count > 0)
+        if (!currentUser.HasGlobalScope)
         {
+            if (currentUser.AllowedUnitIds.Count == 0)
+                return [];
+
             query = query.Where(r => r.ProyectoGestion != null && currentUser.AllowedUnitIds.Contains(r.ProyectoGestion.UnidadOrganicaId));
         }
 
@@ -72,6 +75,8 @@ public sealed class RiesgoService(
     public async Task<RiesgoDetalleDto> GetByIdAsync(long id, CancellationToken ct = default)
     {
         var r = await LoadRiesgoDetailAsync(id, ct) ?? throw new NotFoundException("Riesgo", id);
+        if (r.ProyectoGestion is not null && !currentUser.CanAccessUnit(r.ProyectoGestion.UnidadOrganicaId))
+            throw new ForbiddenAccessException("No tiene alcance sobre la unidad orgánica de este riesgo.", PermissionCodes.RiesgosVer);
         return MapRiesgoDetalle(r);
     }
 
@@ -83,6 +88,16 @@ public sealed class RiesgoService(
 
         var pg = await db.ProyectoGestiones.FirstOrDefaultAsync(p => p.Cui == request.Cui, ct)
             ?? throw new NotFoundException("Proyecto", request.Cui);
+
+        if (!currentUser.CanAccessUnit(pg.UnidadOrganicaId))
+            throw new ForbiddenAccessException("No tiene alcance sobre la unidad orgánica de este proyecto.", PermissionCodes.RiesgosCrearEditar);
+
+        if (request.HitoId.HasValue)
+        {
+            var hitoValido = await db.Hitos.AnyAsync(h => h.HitoId == request.HitoId.Value && h.ProyectoGestionId == pg.ProyectoGestionId, ct);
+            if (!hitoValido)
+                throw new DomainRuleException("HITO_INVALIDO", $"El hito {request.HitoId.Value} no pertenece al proyecto '{pg.Cui}'.");
+        }
 
         var esNotificacionUpp = currentUser.HasPermission(PermissionCodes.RiesgosNotificarUpp)
             && !currentUser.HasPermission(PermissionCodes.RiesgosCrearEditar);
@@ -114,54 +129,70 @@ public sealed class RiesgoService(
             estrategiaId = est?.EstrategiaRiesgoId;
         }
 
-        var nextSeq = await db.Riesgos.IgnoreQueryFilters().CountAsync(ct) + 1;
-        var riesgo = new Riesgo
+        Riesgo? riesgo = null;
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            Codigo = $"R-{nextSeq:D4}",
-            ProyectoGestionId = pg.ProyectoGestionId,
-            HitoId = request.HitoId,
-            ComponenteObraId = compEntity.ComponenteObraId,
-            OrigenRiesgoId = origEntity.OrigenRiesgoId,
-            Mitigable = request.Mitigable,
-            Causa = request.Causa.Trim(),
-            Evento = request.Evento.Trim(),
-            Consecuencia = request.Consec.Trim(),
-            EscalaProbabilidadId = prob.EscalaProbabilidadId,
-            EscalaImpactoId = imp.EscalaImpactoId,
-            PuntajeCalculado = score.Puntaje,
-            UmbralRiesgoId = score.UmbralRiesgoId,
-            NivelRiesgoId = nivelEntity.NivelRiesgoId,
-            EstadoRiesgoId = estadoEntity.EstadoRiesgoId,
-            EstrategiaRiesgoId = estrategiaId,
-            ResponsableTexto = request.Resp,
-            FechaLimite = request.Flim,
-            EstadoValidacion = estadoValInicial,
-            FechaRegistro = fechaCorte,
-            UsuarioIdRegistrador = userId,
-            UsuarioIdValidador = estadoValInicial == "Validado" ? userId : null,
-            FechaValidacion = estadoValInicial == "Validado" ? fechaCorte : null
-        };
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        db.Riesgos.Add(riesgo);
-        await db.SaveChangesAsync(ct);
+            var existingCodigos = await db.Riesgos.IgnoreQueryFilters()
+                .Select(r => r.Codigo)
+                .ToListAsync(ct);
+            var maxSeq = existingCodigos
+                .Select(c => int.TryParse(c.StartsWith("R-", StringComparison.OrdinalIgnoreCase) ? c[2..] : c, out var n) ? n : 0)
+                .DefaultIfEmpty(0)
+                .Max();
 
-        await SyncCategoriasAsync(riesgo.RiesgoId, request.Cats, ct);
-        await SyncAccionesAsync(riesgo.RiesgoId, request.Acc, userId, ct);
+            riesgo = new Riesgo
+            {
+                Codigo = $"R-{maxSeq + 1:D4}",
+                ProyectoGestionId = pg.ProyectoGestionId,
+                HitoId = request.HitoId,
+                ComponenteObraId = compEntity.ComponenteObraId,
+                OrigenRiesgoId = origEntity.OrigenRiesgoId,
+                Mitigable = request.Mitigable,
+                Causa = request.Causa.Trim(),
+                Evento = request.Evento.Trim(),
+                Consecuencia = request.Consec.Trim(),
+                EscalaProbabilidadId = prob.EscalaProbabilidadId,
+                EscalaImpactoId = imp.EscalaImpactoId,
+                PuntajeCalculado = score.Puntaje,
+                UmbralRiesgoId = score.UmbralRiesgoId,
+                NivelRiesgoId = nivelEntity.NivelRiesgoId,
+                EstadoRiesgoId = estadoEntity.EstadoRiesgoId,
+                EstrategiaRiesgoId = estrategiaId,
+                ResponsableTexto = request.Resp,
+                FechaLimite = request.Flim,
+                EstadoValidacion = estadoValInicial,
+                FechaRegistro = fechaCorte,
+                UsuarioIdRegistrador = userId,
+                UsuarioIdValidador = estadoValInicial == "Validado" ? userId : null,
+                FechaValidacion = estadoValInicial == "Validado" ? fechaCorte : null
+            };
 
-        db.RiesgoHistoriales.Add(new RiesgoHistorial
-        {
-            RiesgoId = riesgo.RiesgoId,
-            FechaEvento = fechaCorte,
-            EscalaProbabilidadId = prob.EscalaProbabilidadId,
-            EscalaImpactoId = imp.EscalaImpactoId,
-            Puntaje = score.Puntaje,
-            UmbralRiesgoId = score.UmbralRiesgoId,
-            Nota = esNotificacionUpp ? "Notificado por UPP como Propuesto" : "Registro inicial de riesgo",
-            UsuarioId = userId
+            db.Riesgos.Add(riesgo);
+            await db.SaveChangesAsync(ct);
+
+            await SyncCategoriasAsync(riesgo.RiesgoId, request.Cats, ct);
+            await SyncAccionesAsync(riesgo.RiesgoId, request.Acc, userId, ct);
+
+            db.RiesgoHistoriales.Add(new RiesgoHistorial
+            {
+                RiesgoId = riesgo.RiesgoId,
+                FechaEvento = fechaCorte,
+                EscalaProbabilidadId = prob.EscalaProbabilidadId,
+                EscalaImpactoId = imp.EscalaImpactoId,
+                Puntaje = score.Puntaje,
+                UmbralRiesgoId = score.UmbralRiesgoId,
+                Nota = esNotificacionUpp ? "Notificado por UPP como Propuesto" : "Registro inicial de riesgo",
+                UsuarioId = userId
+            });
+
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         });
 
-        await db.SaveChangesAsync(ct);
-        return await GetByIdAsync(riesgo.RiesgoId, ct);
+        return await GetByIdAsync(riesgo!.RiesgoId, ct);
     }
 
     public async Task<RiesgoDetalleDto> UpdateAsync(long id, RiesgoUpsertRequest request, int? ifMatchVersion, CancellationToken ct = default)
@@ -170,13 +201,24 @@ public sealed class RiesgoService(
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
 
         var riesgo = await db.Riesgos
+            .Include(r => r.ProyectoGestion)
             .Include(r => r.PlanAcciones)
             .FirstOrDefaultAsync(r => r.RiesgoId == id, ct)
             ?? throw new NotFoundException("Riesgo", id);
 
+        if (riesgo.ProyectoGestion is not null && !currentUser.CanAccessUnit(riesgo.ProyectoGestion.UnidadOrganicaId))
+            throw new ForbiddenAccessException("No tiene alcance sobre la unidad orgánica de este riesgo.", PermissionCodes.RiesgosCrearEditar);
+
         var expected = ifMatchVersion ?? request.Version;
         if (expected.HasValue && riesgo.VersionRegistro != expected.Value)
             throw new ConcurrencyConflictException("Riesgo", id.ToString(), expected.Value, riesgo.VersionRegistro);
+
+        if (request.HitoId.HasValue)
+        {
+            var hitoValido = await db.Hitos.AnyAsync(h => h.HitoId == request.HitoId.Value && h.ProyectoGestionId == riesgo.ProyectoGestionId, ct);
+            if (!hitoValido)
+                throw new DomainRuleException("HITO_INVALIDO", $"El hito {request.HitoId.Value} no pertenece al proyecto del riesgo.");
+        }
 
         var prob = await db.EscalasProbabilidad.FirstOrDefaultAsync(x => x.Etiqueta == request.P || x.Codigo == request.P, ct)
             ?? throw new DomainRuleException("PROBABILIDAD_INVALIDA", $"Probabilidad '{request.P}' no encontrada.");
@@ -194,38 +236,46 @@ public sealed class RiesgoService(
         var nivelEntity = await db.NivelesRiesgo.FirstAsync(n => n.Codigo == score.NivelEfectivoCodigo, ct);
         var estadoEntity = await db.EstadosRiesgo.FirstAsync(e => e.Codigo == estadoEfectivoCod, ct);
 
-        riesgo.HitoId = request.HitoId;
-        riesgo.Mitigable = request.Mitigable;
-        riesgo.Causa = request.Causa.Trim();
-        riesgo.Evento = request.Evento.Trim();
-        riesgo.Consecuencia = request.Consec.Trim();
-        riesgo.EscalaProbabilidadId = prob.EscalaProbabilidadId;
-        riesgo.EscalaImpactoId = imp.EscalaImpactoId;
-        riesgo.PuntajeCalculado = score.Puntaje;
-        riesgo.UmbralRiesgoId = score.UmbralRiesgoId;
-        riesgo.NivelRiesgoId = nivelEntity.NivelRiesgoId;
-        riesgo.EstadoRiesgoId = estadoEntity.EstadoRiesgoId;
-        riesgo.ResponsableTexto = request.Resp;
-        riesgo.FechaLimite = request.Flim;
-        riesgo.UsuarioIdActualizador = userId;
-        riesgo.FechaActualizacion = fechaCorte;
-
-        await SyncCategoriasAsync(riesgo.RiesgoId, request.Cats, ct);
-        if (request.Acc is not null) await SyncAccionesAsync(riesgo.RiesgoId, request.Acc, userId, ct);
-
-        db.RiesgoHistoriales.Add(new RiesgoHistorial
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            RiesgoId = riesgo.RiesgoId,
-            FechaEvento = fechaCorte,
-            EscalaProbabilidadId = prob.EscalaProbabilidadId,
-            EscalaImpactoId = imp.EscalaImpactoId,
-            Puntaje = score.Puntaje,
-            UmbralRiesgoId = score.UmbralRiesgoId,
-            Nota = "ActualizaciÃ³n de riesgo y plan de respuesta",
-            UsuarioId = userId
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+            riesgo.HitoId = request.HitoId;
+            riesgo.Mitigable = request.Mitigable;
+            riesgo.Causa = request.Causa.Trim();
+            riesgo.Evento = request.Evento.Trim();
+            riesgo.Consecuencia = request.Consec.Trim();
+            riesgo.EscalaProbabilidadId = prob.EscalaProbabilidadId;
+            riesgo.EscalaImpactoId = imp.EscalaImpactoId;
+            riesgo.PuntajeCalculado = score.Puntaje;
+            riesgo.UmbralRiesgoId = score.UmbralRiesgoId;
+            riesgo.NivelRiesgoId = nivelEntity.NivelRiesgoId;
+            riesgo.EstadoRiesgoId = estadoEntity.EstadoRiesgoId;
+            riesgo.ResponsableTexto = request.Resp;
+            riesgo.FechaLimite = request.Flim;
+            riesgo.UsuarioIdActualizador = userId;
+            riesgo.FechaActualizacion = fechaCorte;
+
+            await SyncCategoriasAsync(riesgo.RiesgoId, request.Cats, ct);
+            if (request.Acc is not null) await SyncAccionesAsync(riesgo.RiesgoId, request.Acc, userId, ct);
+
+            db.RiesgoHistoriales.Add(new RiesgoHistorial
+            {
+                RiesgoId = riesgo.RiesgoId,
+                FechaEvento = fechaCorte,
+                EscalaProbabilidadId = prob.EscalaProbabilidadId,
+                EscalaImpactoId = imp.EscalaImpactoId,
+                Puntaje = score.Puntaje,
+                UmbralRiesgoId = score.UmbralRiesgoId,
+                Nota = "Actualización de riesgo y plan de respuesta",
+                UsuarioId = userId
+            });
+
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         });
 
-        await db.SaveChangesAsync(ct);
         return await GetByIdAsync(riesgo.RiesgoId, ct);
     }
 
@@ -233,8 +283,14 @@ public sealed class RiesgoService(
     {
         var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException();
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
-        var riesgo = await db.Riesgos.Include(r => r.EstadoRiesgo).FirstOrDefaultAsync(r => r.RiesgoId == id, ct)
+        var riesgo = await db.Riesgos
+            .Include(r => r.ProyectoGestion)
+            .Include(r => r.EstadoRiesgo)
+            .FirstOrDefaultAsync(r => r.RiesgoId == id, ct)
             ?? throw new NotFoundException("Riesgo", id);
+
+        if (riesgo.ProyectoGestion is not null && !currentUser.CanAccessUnit(riesgo.ProyectoGestion.UnidadOrganicaId))
+            throw new ForbiddenAccessException("No tiene alcance sobre la unidad orgánica de este riesgo.", PermissionCodes.RiesgosCrearEditar);
 
         if (riesgo.EstadoRiesgo?.Codigo != "PROPUESTO")
             throw new DomainRuleException("ESTADO_INVALIDO", "Solo se pueden aceptar riesgos en estado PROPUESTO.");
@@ -256,8 +312,14 @@ public sealed class RiesgoService(
 
         var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException();
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
-        var riesgo = await db.Riesgos.Include(r => r.EstadoRiesgo).FirstOrDefaultAsync(r => r.RiesgoId == id, ct)
+        var riesgo = await db.Riesgos
+            .Include(r => r.ProyectoGestion)
+            .Include(r => r.EstadoRiesgo)
+            .FirstOrDefaultAsync(r => r.RiesgoId == id, ct)
             ?? throw new NotFoundException("Riesgo", id);
+
+        if (riesgo.ProyectoGestion is not null && !currentUser.CanAccessUnit(riesgo.ProyectoGestion.UnidadOrganicaId))
+            throw new ForbiddenAccessException("No tiene alcance sobre la unidad orgánica de este riesgo.", PermissionCodes.RiesgosCrearEditar);
 
         var rechazado = await db.EstadosRiesgo.FirstAsync(e => e.Codigo == "RECHAZADO", ct);
         riesgo.EstadoRiesgoId = rechazado.EstadoRiesgoId;
@@ -277,7 +339,7 @@ public sealed class RiesgoService(
             ?? throw new NotFoundException("Riesgo", id);
 
         if (riesgo.ProyectoGestion is not null && !currentUser.CanValidateUnit(riesgo.ProyectoGestion.UnidadOrganicaId))
-            throw new ForbiddenAccessException("Solo el Coordinador Validador de la unidad orgÃ¡nica puede validar este riesgo.", PermissionCodes.RiesgosValidar);
+            throw new ForbiddenAccessException("Solo el Coordinador Validador de la unidad orgánica puede validar este riesgo.", PermissionCodes.RiesgosValidar);
 
         riesgo.EstadoValidacion = "Validado";
         riesgo.UsuarioIdValidador = userId;
@@ -291,7 +353,7 @@ public sealed class RiesgoService(
     public async Task<RiesgoDetalleDto> ObservarAsync(long id, ObservarRiesgoRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.Observacion))
-            throw new DomainRuleException("OBSERVACION_REQUERIDA", "Debe indicar una observaciÃ³n.");
+            throw new DomainRuleException("OBSERVACION_REQUERIDA", "Debe indicar una observación.");
 
         var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException();
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
@@ -299,7 +361,7 @@ public sealed class RiesgoService(
             ?? throw new NotFoundException("Riesgo", id);
 
         if (riesgo.ProyectoGestion is not null && !currentUser.CanValidateUnit(riesgo.ProyectoGestion.UnidadOrganicaId))
-            throw new ForbiddenAccessException("Solo el Coordinador Validador de la unidad orgÃ¡nica puede observar este riesgo.", PermissionCodes.RiesgosValidar);
+            throw new ForbiddenAccessException("Solo el Coordinador Validador de la unidad orgánica puede observar este riesgo.", PermissionCodes.RiesgosValidar);
 
         riesgo.EstadoValidacion = "Observado";
         riesgo.UsuarioIdValidador = userId;
@@ -313,13 +375,34 @@ public sealed class RiesgoService(
 
     private async Task SyncCategoriasAsync(long riesgoId, IReadOnlyList<string> cats, CancellationToken ct)
     {
-        var existing = await db.RiesgoCategorias.Where(rc => rc.RiesgoId == riesgoId).ToListAsync(ct);
+        var existing = await db.RiesgoCategorias
+            .IgnoreQueryFilters()
+            .Where(rc => rc.RiesgoId == riesgoId)
+            .ToListAsync(ct);
         var normalized = cats.Select(MasterTextNormalizer.ToUpperAsciiSpanish).ToHashSet();
         var catEntities = await db.CategoriasRiesgo
             .Where(c => normalized.Contains(c.Descripcion) || cats.Contains(c.Codigo))
             .ToListAsync(ct);
 
         var targetIds = catEntities.Select(c => c.CategoriaRiesgoId).ToHashSet();
+
+        foreach (var ex in existing)
+        {
+            if (targetIds.Contains(ex.CategoriaRiesgoId))
+            {
+                if (ex.Eliminado)
+                {
+                    ex.Eliminado = false;
+                    ex.UsuarioEliminacion = null;
+                    ex.FechaEliminacion = null;
+                }
+            }
+            else if (!ex.Eliminado)
+            {
+                db.RiesgoCategorias.Remove(ex);
+            }
+        }
+
         foreach (var tid in targetIds)
         {
             if (!existing.Any(e => e.CategoriaRiesgoId == tid))
@@ -333,14 +416,23 @@ public sealed class RiesgoService(
     {
         if (acciones is null) return;
         var existing = await db.PlanAcciones.Where(a => a.RiesgoId == riesgoId).ToListAsync(ct);
+        var keepIds = new HashSet<long>();
         short order = 1;
 
         foreach (var dto in acciones)
         {
+            if (dto.ArchivoEvidenciaId.HasValue)
+            {
+                var existsArch = await db.Archivos.AnyAsync(a => a.ArchivoId == dto.ArchivoEvidenciaId.Value, ct);
+                if (!existsArch)
+                    throw new NotFoundException("Archivo", dto.ArchivoEvidenciaId.Value);
+            }
+
             PlanAccion entity;
             if (dto.Id.HasValue && existing.FirstOrDefault(x => x.PlanAccionId == dto.Id.Value) is { } found)
             {
                 entity = found;
+                keepIds.Add(entity.PlanAccionId);
                 entity.OrdenVisual = order++;
                 entity.Descripcion = dto.T.Trim();
                 entity.ResponsableTexto = dto.R.Trim();
@@ -362,13 +454,15 @@ public sealed class RiesgoService(
                 };
                 db.PlanAcciones.Add(entity);
                 await db.SaveChangesAsync(ct);
+                keepIds.Add(entity.PlanAccionId);
             }
 
             if (dto.ArchivoEvidenciaId.HasValue)
             {
-                var existsEv = await db.PlanAccionEvidencias
-                    .AnyAsync(e => e.PlanAccionId == entity.PlanAccionId && e.ArchivoId == dto.ArchivoEvidenciaId.Value, ct);
-                if (!existsEv)
+                var existingEv = await db.PlanAccionEvidencias
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(e => e.PlanAccionId == entity.PlanAccionId && e.ArchivoId == dto.ArchivoEvidenciaId.Value, ct);
+                if (existingEv is null)
                 {
                     db.PlanAccionEvidencias.Add(new PlanAccionEvidencia
                     {
@@ -377,7 +471,18 @@ public sealed class RiesgoService(
                         UsuarioId = userId
                     });
                 }
+                else
+                {
+                    existingEv.Eliminado = false;
+                    existingEv.UsuarioEliminacion = null;
+                    existingEv.FechaEliminacion = null;
+                }
             }
+        }
+
+        foreach (var old in existing.Where(a => !keepIds.Contains(a.PlanAccionId)))
+        {
+            db.PlanAcciones.Remove(old);
         }
     }
 
@@ -406,7 +511,7 @@ public sealed class RiesgoService(
         r.EscalaProbabilidad?.Etiqueta ?? string.Empty,
         r.EscalaImpacto?.Etiqueta ?? string.Empty,
         r.PuntajeCalculado,
-        r.NivelRiesgo?.Codigo == "CRITICO" ? "CRÃTICO" : (r.NivelRiesgo?.Codigo ?? "BAJA"),
+        r.NivelRiesgo?.Codigo == "CRITICO" ? "CRÍTICO" : (r.NivelRiesgo?.Codigo ?? "BAJA"),
         r.Mitigable,
         r.EstadoRiesgo?.Descripcion ?? string.Empty,
         r.EstadoValidacion,

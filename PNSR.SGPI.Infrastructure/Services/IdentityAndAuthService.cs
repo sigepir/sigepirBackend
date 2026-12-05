@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
+using PNSR.SGPI.Application.Security;
 using PNSR.SGPI.Domain.Entities.Aud;
 using PNSR.SGPI.Domain.Entities.Sec;
 using PNSR.SGPI.Domain.Services;
@@ -142,7 +143,7 @@ public sealed class IdentityAndAuthService(
     public async Task<MeResponse> GetMeAsync(CancellationToken ct = default)
     {
         var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException("No autenticado.");
-        var user = await db.Usuarios
+          var user = await db.Usuarios
             .AsNoTracking()
             .AsSplitQuery()
             .Include(u => u.UnidadOrganica)
@@ -275,6 +276,19 @@ public sealed class IdentityAndAuthService(
             .OrderBy(p => p)
             .ToList();
 
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        var activeUnidades = user.UsuarioUnidades
+            .Where(uu => uu.Activo && uu.UnidadOrganica is not null && (uu.FechaFinVigencia is null || uu.FechaFinVigencia >= today))
+            .ToList();
+
+        if (activeUnidades.Count > 0 && activeUnidades.All(uu => uu.EsSoloLectura))
+        {
+            permSet = permSet
+                .Where(p => p.EndsWith(".ver", StringComparison.OrdinalIgnoreCase)
+                    || p.Equals(PermissionCodes.ReportesVerificar, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
         var permHash = permSet.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var menus = await db.Menus
@@ -290,13 +304,12 @@ public sealed class IdentityAndAuthService(
                 m.Codigo, m.Seccion, m.Etiqueta, m.Ruta, m.Icono, m.ClaseIcono, m.TipoBadge, m.OrdenVisual))
             .ToList();
 
-        var alcanceUnidades = user.UsuarioUnidades
-            .Where(uu => uu.Activo && uu.UnidadOrganica is not null)
+        var alcanceUnidades = activeUnidades
             .Select(uu => new AlcanceUnidadDto(
                 uu.UnidadOrganicaId,
                 uu.UnidadOrganica!.Codigo,
                 uu.Alcance,
-                uu.PuedeValidar))
+                !uu.EsSoloLectura && uu.PuedeValidar))
             .ToList();
 
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
