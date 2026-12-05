@@ -16,6 +16,8 @@ public sealed class RiesgosCompromisosPriorizadosController(
     IPriorizadoService priorizadoService,
     ICurrentUserService currentUser,
     IValidator<RiesgoUpsertRequest> riesgoValidator,
+    IValidator<RechazarRiesgoRequest> rechazarValidator,
+    IValidator<ObservarRiesgoRequest> observarValidator,
     IValidator<CompromisoUpsertRequest> compromisoValidator,
     IValidator<PriorizadoUpsertRequest> priorizadoValidator) : ControllerBase
 {
@@ -67,7 +69,10 @@ public sealed class RiesgosCompromisosPriorizadosController(
     [HttpPost("riesgos/{id:long}/rechazar")]
     [Authorize(Policy = PermissionCodes.RiesgosAceptarRechazar)]
     public async Task<ActionResult<RiesgoDetalleDto>> RechazarRiesgo([FromRoute] long id, [FromBody] RechazarRiesgoRequest request, CancellationToken ct)
-        => Ok(await riesgoService.RechazarAsync(id, request, ct));
+    {
+        await rechazarValidator.ValidateAndThrowAsync(request, ct);
+        return Ok(await riesgoService.RechazarAsync(id, request, ct));
+    }
 
     [HttpPost("riesgos/{id:long}/validar")]
     [Authorize(Policy = PermissionCodes.RiesgosValidar)]
@@ -77,7 +82,10 @@ public sealed class RiesgosCompromisosPriorizadosController(
     [HttpPost("riesgos/{id:long}/observar")]
     [Authorize(Policy = PermissionCodes.RiesgosValidar)]
     public async Task<ActionResult<RiesgoDetalleDto>> ObservarRiesgo([FromRoute] long id, [FromBody] ObservarRiesgoRequest request, CancellationToken ct)
-        => Ok(await riesgoService.ObservarAsync(id, request, ct));
+    {
+        await observarValidator.ValidateAndThrowAsync(request, ct);
+        return Ok(await riesgoService.ObservarAsync(id, request, ct));
+    }
 
     [HttpGet("compromisos")]
     [Authorize(Policy = PermissionCodes.CompromisosVer)]

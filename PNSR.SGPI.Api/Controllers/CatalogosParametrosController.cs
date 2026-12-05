@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PNSR.SGPI.Application.DTOs;
@@ -12,7 +13,9 @@ namespace PNSR.SGPI.Api.Controllers;
 public sealed class CatalogosParametrosController(
     ICatalogoQueryService catalogoService,
     IParametroService parametroService,
-    IAlertaService alertaService) : ControllerBase
+    IAlertaService alertaService,
+    IValidator<UpdateParametrosRequest> updateParametrosValidator,
+    IValidator<UpdateCalendarioCortesRequest> calendarioCortesValidator) : ControllerBase
 {
     [HttpGet("catalogos")]
     public async Task<ActionResult<CatalogosLoteDto>> GetAllCatalogos(CancellationToken ct)
@@ -47,6 +50,7 @@ public sealed class CatalogosParametrosController(
     [Authorize(Policy = PermissionCodes.ParametrosEditar)]
     public async Task<ActionResult<ParametrosConfigDto>> UpdateParametros([FromBody] UpdateParametrosRequest request, CancellationToken ct)
     {
+        await updateParametrosValidator.ValidateAndThrowAsync(request, ct);
         var updated = await parametroService.UpdateConfigAsync(request, ct);
         await alertaService.RecalcularAlertasAsync(ct);
         return Ok(updated);
@@ -59,5 +63,19 @@ public sealed class CatalogosParametrosController(
         var escalas = await parametroService.RestablecerOeceAsync(ct);
         await alertaService.RecalcularAlertasAsync(ct);
         return Ok(escalas);
+    }
+
+    [HttpGet("parametros/calendario-cortes")]
+    [Authorize(Policy = PermissionCodes.ParametrosVer)]
+    public async Task<ActionResult<CalendarioCortesDto>> GetCalendarioCortes(CancellationToken ct)
+        => Ok(await parametroService.GetCalendarioCortesAsync(ct));
+
+    [HttpPut("parametros/calendario-cortes")]
+    [Authorize(Policy = PermissionCodes.CortesConfigurar)]
+    public async Task<ActionResult<CalendarioCortesDto>> UpdateCalendarioCortes(
+        [FromBody] UpdateCalendarioCortesRequest request, CancellationToken ct)
+    {
+        await calendarioCortesValidator.ValidateAndThrowAsync(request, ct);
+        return Ok(await parametroService.UpdateCalendarioCortesAsync(request, ct));
     }
 }

@@ -1,8 +1,10 @@
+using System.Security.Claims;
 using System.Text.Json;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using PNSR.SGPI.Application.Interfaces;
@@ -54,11 +56,13 @@ public sealed class GlobalExceptionMiddleware(
 
         ProblemDetails problem;
         int statusCode;
+        string errorCode;
 
         switch (ex)
         {
             case ValidationException vex:
                 statusCode = StatusCodes.Status400BadRequest;
+                errorCode = "VALIDACION_INVALIDA";
                 var errors = vex.Errors
                     .GroupBy(e => e.PropertyName)
                     .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray());
@@ -74,6 +78,7 @@ public sealed class GlobalExceptionMiddleware(
 
             case DomainRuleException dex:
                 statusCode = StatusCodes.Status400BadRequest;
+                errorCode = dex.Code;
                 problem = new ProblemDetails
                 {
                     Type = $"https://sscpi.pnsr.gob.pe/errors/{dex.Code.ToLowerInvariant()}",
@@ -87,6 +92,7 @@ public sealed class GlobalExceptionMiddleware(
             case UnauthorizedAccessException uex when IsFileSystemPermissionError(uex):
                 logger.LogError(uex, "Error de permisos de almacenamiento en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
                 statusCode = StatusCodes.Status500InternalServerError;
+                errorCode = "ALMACENAMIENTO_SIN_PERMISOS";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/storage-permission",
@@ -99,30 +105,33 @@ public sealed class GlobalExceptionMiddleware(
 
             case UnauthorizedAccessException uex:
                 statusCode = StatusCodes.Status401Unauthorized;
+                errorCode = "NO_AUTORIZADO";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/unauthorized",
                     Title = "No autorizado",
                     Status = statusCode,
-                    Detail = uex.Message,
+                    Detail = string.IsNullOrWhiteSpace(uex.Message) ? "Se requiere autenticación válida para acceder a este recurso." : uex.Message,
                     Instance = context.Request.Path
                 };
                 break;
 
-            case ArgumentException aex:
+            case ArgumentException:
                 statusCode = StatusCodes.Status400BadRequest;
+                errorCode = "PARAMETRO_INVALIDO";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/bad-request",
                     Title = "Parámetro inválido",
                     Status = statusCode,
-                    Detail = aex.Message,
+                    Detail = "Uno o más parámetros de la solicitud tienen formato o valor inválido.",
                     Instance = context.Request.Path
                 };
                 break;
 
             case OperationCanceledException when context.RequestAborted.IsCancellationRequested:
                 statusCode = 499;
+                errorCode = "SOLICITUD_CANCELADA";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/client-closed",
@@ -133,9 +142,33 @@ public sealed class GlobalExceptionMiddleware(
                 };
                 break;
 
+            case TaskCanceledException tcex when IsDatabaseException(tcex):
+            case SqlException:
+                logger.LogError(ex, "Error o timeout de base de datos en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
+                statusCode = StatusCodes.Status503ServiceUnavailable;
+                errorCode = "BASE_DATOS_NO_DISPONIBLE";
+                problem = new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/database-unavailable",
+                    Title = "Base de datos no disponible",
+                    Status = statusCode,
+                    Detail = "El servicio de base de datos no está disponible temporalmente o excedió el tiempo de espera.",
+                    Instance = context.Request.Path
+                };
+                break;
+
+            case OperationCanceledException when context.RequestAborted.IsCancellationRequested:
+                logger.LogDebug("Solicitud cancelada por el cliente en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
+                if (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = 499;
+                }
+                return;
+
             case TimeoutException or TaskCanceledException:
                 logger.LogWarning(ex, "Timeout invocando recurso externo en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
                 statusCode = StatusCodes.Status504GatewayTimeout;
+                errorCode = "TIEMPO_ESPERA_EXTERNO";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/gateway-timeout",
@@ -149,6 +182,7 @@ public sealed class GlobalExceptionMiddleware(
             case HttpRequestException hex:
                 logger.LogError(hex, "Error de comunicación con servicio externo en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
                 statusCode = StatusCodes.Status502BadGateway;
+                errorCode = "SERVICIO_EXTERNO_NO_DISPONIBLE";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/bad-gateway",
@@ -161,6 +195,7 @@ public sealed class GlobalExceptionMiddleware(
 
             case ForbiddenAccessException fex:
                 statusCode = StatusCodes.Status403Forbidden;
+                errorCode = "ACCESO_DENEGADO";
                 try
                 {
                     var adminAud = context.RequestServices.GetService<IAdminAuditoriaService>();
@@ -181,6 +216,7 @@ public sealed class GlobalExceptionMiddleware(
 
             case NotFoundException nex:
                 statusCode = StatusCodes.Status404NotFound;
+                errorCode = "RECURSO_NO_ENCONTRADO";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/not-found",
@@ -191,21 +227,40 @@ public sealed class GlobalExceptionMiddleware(
                 };
                 break;
 
-            case ConcurrencyConflictException or DbUpdateConcurrencyException:
+            case ConcurrencyConflictException cex:
                 statusCode = StatusCodes.Status409Conflict;
+                errorCode = "CONFLICTO_CONCURRENCIA";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/concurrency-conflict",
                     Title = "Conflicto de concurrencia optimista",
                     Status = statusCode,
-                    Detail = ex.Message,
+                    Detail = cex.Message,
                     Instance = context.Request.Path
                 };
+                break;
+
+            case DbUpdateConcurrencyException:
+                statusCode = StatusCodes.Status409Conflict;
+                errorCode = "CONFLICTO_CONCURRENCIA";
+                problem = new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/concurrency-conflict",
+                    Title = "Conflicto de concurrencia optimista",
+                    Status = statusCode,
+                    Detail = "El registro fue modificado por otro usuario. Recargue la información e intente nuevamente.",
+                    Instance = context.Request.Path
+                };
+                break;
+
+            case DbUpdateException dbuEx:
+                (statusCode, errorCode, problem) = MapDbUpdateException(dbuEx, context.Request.Path, traceId, logger);
                 break;
 
             default:
                 logger.LogError(ex, "Error no controlado en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
                 statusCode = StatusCodes.Status500InternalServerError;
+                errorCode = "ERROR_INTERNO";
                 problem = new ProblemDetails
                 {
                     Type = "https://sscpi.pnsr.gob.pe/errors/internal-server-error",
@@ -217,10 +272,83 @@ public sealed class GlobalExceptionMiddleware(
                 break;
         }
 
+        problem.Extensions["errorCode"] = errorCode;
         problem.Extensions["traceId"] = traceId;
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/problem+json";
         await context.Response.WriteAsync(JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+    }
+
+    private static (int StatusCode, string ErrorCode, ProblemDetails Problem) MapDbUpdateException(
+        DbUpdateException ex, string path, string? traceId, ILogger<GlobalExceptionMiddleware> logger)
+    {
+        var sqlEx = FindSqlException(ex);
+        if (sqlEx is not null)
+        {
+            if (sqlEx.Number is 2601 or 2627)
+            {
+                return (StatusCodes.Status409Conflict, "REGISTRO_DUPLICADO", new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/duplicate-record",
+                    Title = "Registro duplicado",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = "Ya existe un registro activo con el mismo código o clave única.",
+                    Instance = path
+                });
+            }
+
+            if (sqlEx.Number == 547)
+            {
+                return (StatusCodes.Status400BadRequest, "REFERENCIA_INVALIDA", new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/invalid-reference",
+                    Title = "Referencia inválida",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "Uno o más identificadores referenciados no existen o incumplen reglas de integridad.",
+                    Instance = path
+                });
+            }
+
+            if (sqlEx.Number is 515 or 8152 or 548)
+            {
+                return (StatusCodes.Status400BadRequest, "INTEGRIDAD_DATOS", new ProblemDetails
+                {
+                    Type = "https://sscpi.pnsr.gob.pe/errors/data-integrity",
+                    Title = "Datos incompatibles con el esquema",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "Los datos enviados exceden la longitud permitida o incumplen restricciones del modelo.",
+                    Instance = path
+                });
+            }
+        }
+
+        logger.LogError(ex, "Error de persistencia en {Path} (TraceId: {TraceId})", path, traceId);
+        return (StatusCodes.Status503ServiceUnavailable, "BASE_DATOS_ERROR", new ProblemDetails
+        {
+            Type = "https://sscpi.pnsr.gob.pe/errors/database-error",
+            Title = "Error de persistencia",
+            Status = StatusCodes.Status503ServiceUnavailable,
+            Detail = "No se pudo completar la operación en base de datos.",
+            Instance = path
+        });
+    }
+
+    private static SqlException? FindSqlException(Exception? ex)
+    {
+        while (ex is not null)
+        {
+            if (ex is SqlException sqlEx) return sqlEx;
+            ex = ex.InnerException;
+        }
+        return null;
+    }
+
+    private static bool IsDatabaseException(Exception ex)
+    {
+        if (FindSqlException(ex) is not null) return true;
+        var st = ex.StackTrace ?? string.Empty;
+        return st.Contains("Microsoft.Data.SqlClient", StringComparison.Ordinal)
+            || st.Contains("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
     }
 
     private static bool IsFileSystemPermissionError(UnauthorizedAccessException ex) =>
@@ -277,7 +405,8 @@ public sealed class IdempotencyMiddleware(RequestDelegate next, IMemoryCache cac
             return;
         }
 
-        var cacheKey = $"IDEMP:{context.Request.Path}:{keyValues.First()}";
+        var userScope = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "anon";
+        var cacheKey = $"IDEMP:{userScope}:{context.Request.Path}:{keyValues.First()}";
         if (cache.TryGetValue(cacheKey, out (int StatusCode, string ContentType, byte[] Body) cached))
         {
             context.Response.StatusCode = cached.StatusCode;

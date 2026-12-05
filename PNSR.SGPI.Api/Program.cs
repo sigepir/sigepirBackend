@@ -1,8 +1,13 @@
+using System.IO.Compression;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.OpenApi;
 using PNSR.SGPI.Api.Middleware;
@@ -21,6 +26,15 @@ builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, ForbiddenAu
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["application/json", "application/geo+json"]);
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 builder.Services.AddHealthChecks()
     .AddCheck<SqlServerHealthCheck>("sqlserver");
 
@@ -28,6 +42,26 @@ builder.Services.AddHealthChecks()
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, token) =>
+    {
+        var traceId = context.HttpContext.Items.TryGetValue("CorrelationId", out var c)
+            ? c?.ToString() : context.HttpContext.TraceIdentifier;
+        var problem = new ProblemDetails
+        {
+            Type = "https://sscpi.pnsr.gob.pe/errors/rate-limit-exceeded",
+            Title = "Demasiadas solicitudes",
+            Status = StatusCodes.Status429TooManyRequests,
+            Detail = "Se superó el límite de solicitudes permitidas. Intente nuevamente en unos segundos.",
+            Instance = context.HttpContext.Request.Path
+        };
+        problem.Extensions["errorCode"] = "LIMITE_SOLICITUDES";
+        problem.Extensions["traceId"] = traceId;
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/problem+json";
+        await context.HttpContext.Response.WriteAsync(
+            JsonSerializer.Serialize(problem, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+            token);
+    };
     options.AddFixedWindowLimiter("auth", limiter =>
     {
         limiter.PermitLimit = 15;
@@ -35,14 +69,16 @@ builder.Services.AddRateLimiter(options =>
         limiter.QueueLimit = 0;
     });
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 300,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            }));
+        httpContext.Request.Path.StartsWithSegments("/health")
+            ? RateLimitPartition.GetNoLimiter("health")
+            : RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 300,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
 });
 
 // 2. Infraestructura Clean Architecture (EF Core 5 esquemas MVCS, RBAC, Puertos externos)
@@ -59,7 +95,7 @@ builder.Services.AddCors(options =>
             .WithOrigins(allowedCorsOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .WithExposedHeaders("X-Correlation-Id", "X-Verification-Code", "X-Content-Sha256")
+            .WithExposedHeaders("X-Correlation-Id", "X-Verification-Code", "X-Content-Sha256", "ETag", "X-Data-Source", "X-Ssp-Updated-At", "X-Total-Count", "Server-Timing")
             .AllowCredentials();
     });
 });
@@ -78,22 +114,35 @@ builder.Services.AddSwaggerGen(options =>
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
-        Description = "Ingrese el token JWT con el prefijo Bearer.",
+        Description = "Pegue únicamente el token JWT obtenido en /api/v1/auth/login (Swagger agregará el prefijo 'Bearer ' automáticamente).",
         In = ParameterLocation.Header,
         Type = SecuritySchemeType.Http,
         Scheme = "bearer",
         BearerFormat = "JWT"
     });
 
-    options.AddSecurityRequirement(_ => new OpenApiSecurityRequirement
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
     {
-        { new OpenApiSecuritySchemeReference("Bearer"), new List<string>() }
+        { new OpenApiSecuritySchemeReference("Bearer", document), [] }
     });
+
+    // Incluir comentarios XML del proyecto API y Application en Swagger UI
+    var apiXml = Path.Combine(AppContext.BaseDirectory, $"{Assembly.GetExecutingAssembly().GetName().Name}.xml");
+    if (File.Exists(apiXml))
+        options.IncludeXmlComments(apiXml, includeControllerXmlComments: true);
+
+    var appXml = Path.Combine(AppContext.BaseDirectory, "PNSR.SGPI.Application.xml");
+    if (File.Exists(appXml))
+        options.IncludeXmlComments(appXml);
 });
 
 var app = builder.Build();
 
 // 5. Pipeline HTTP
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+});
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<RequestAuditLoggingMiddleware>();
@@ -107,6 +156,11 @@ if (app.Environment.IsDevelopment())
     {
         options.SwaggerEndpoint("/swagger/v1/swagger.json", "PNSR SSCPI API v1");
         options.DocumentTitle = "SSCPI — Documentación del API";
+        // Evita que Chrome se congele al renderizar payloads grandes (cartera nacional sin paginación)
+        options.ConfigObject.AdditionalItems["syntaxHighlight"] = new Dictionary<string, object>
+        {
+            ["activated"] = false
+        };
     });
 }
 
@@ -116,12 +170,13 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 app.UseCors("FrontendCorsPolicy");
+app.UseResponseCompression();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<IdempotencyMiddleware>();
 
-app.MapHealthChecks("/health", new HealthCheckOptions
+var healthOptions = new HealthCheckOptions
 {
     ResponseWriter = async (context, report) =>
     {
@@ -132,7 +187,10 @@ app.MapHealthChecks("/health", new HealthCheckOptions
             checks = report.Entries.Select(e => new { name = e.Key, status = e.Value.Status.ToString(), description = e.Value.Description })
         }));
     }
-});
+};
+app.MapHealthChecks("/health", healthOptions);
+app.MapHealthChecks("/health/ready", healthOptions);
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapControllers();
 
 app.Run();
@@ -146,7 +204,7 @@ file sealed class SqlServerHealthCheck(IServiceScopeFactory scopeFactory) : IHea
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         return await db.Database.CanConnectAsync(cancellationToken)
-            ? HealthCheckResult.Healthy("BD_SSCPI disponible")
-            : HealthCheckResult.Unhealthy("No hay conexión con BD_SSCPI");
+            ? HealthCheckResult.Healthy("Base de datos disponible")
+            : HealthCheckResult.Unhealthy("Base de datos no disponible");
     }
 }

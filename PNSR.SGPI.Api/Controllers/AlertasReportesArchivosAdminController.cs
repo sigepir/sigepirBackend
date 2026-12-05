@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PNSR.SGPI.Application.DTOs;
@@ -14,7 +15,9 @@ public sealed class AlertasReportesArchivosAdminController(
     IReporteService reporteService,
     IArchivoService archivoService,
     ISincronizacionService sincronizacionService,
-    IAdminAuditoriaService adminAuditoriaService) : ControllerBase
+    IAdminAuditoriaService adminAuditoriaService,
+    IValidator<UsuarioAdminUpsertRequest> usuarioValidator,
+    IValidator<RolAdminUpsertRequest> rolValidator) : ControllerBase
 {
     [HttpGet("alertas")]
     [Authorize(Policy = PermissionCodes.AlertasVer)]
@@ -56,7 +59,19 @@ public sealed class AlertasReportesArchivosAdminController(
     public async Task<ActionResult<VerificacionDocumentoDto>> VerificarCodigo([FromRoute] string codigo, CancellationToken ct)
     {
         var result = await reporteService.VerificarCodigoAsync(codigo, ct);
-        return result is null ? NotFound() : Ok(result);
+        if (result is null)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Type = "https://sscpi.pnsr.gob.pe/errors/not-found",
+                Title = "Documento no encontrado",
+                Status = StatusCodes.Status404NotFound,
+                Detail = $"No existe ningún documento oficial registrado con código '{codigo}'.",
+                Instance = HttpContext.Request.Path,
+                Extensions = { ["errorCode"] = "CODIGO_VERIFICACION_NO_ENCONTRADO" }
+            });
+        }
+        return Ok(result);
     }
 
     [HttpGet("reportes/bitacora")]
@@ -88,7 +103,18 @@ public sealed class AlertasReportesArchivosAdminController(
     public async Task<IActionResult> DownloadArchivo([FromRoute] long id, CancellationToken ct)
     {
         var result = await archivoService.DownloadAsync(id, ct);
-        if (result is null) return NotFound();
+        if (result is null)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Type = "https://sscpi.pnsr.gob.pe/errors/not-found",
+                Title = "Archivo no encontrado",
+                Status = StatusCodes.Status404NotFound,
+                Detail = $"No se encontró el archivo #{id}.",
+                Instance = HttpContext.Request.Path,
+                Extensions = { ["errorCode"] = "ARCHIVO_NO_ENCONTRADO" }
+            });
+        }
         return File(result.Value.Content, result.Value.MimeType, result.Value.FileName);
     }
 
@@ -105,6 +131,8 @@ public sealed class AlertasReportesArchivosAdminController(
         try
         {
             var lote = await sincronizacionService.EjecutarSyncAsync(fuenteCodigo, stream, ct);
+            if (lote.Estado == "FALLIDO")
+                return StatusCode(StatusCodes.Status502BadGateway, lote);
             return Accepted(lote);
         }
         finally
@@ -115,7 +143,7 @@ public sealed class AlertasReportesArchivosAdminController(
 
     [HttpGet("auditoria/eventos")]
     [HttpGet("admin/auditoria")]
-    [Authorize(Policy = PermissionCodes.AuditoriaVer)]
+    [Authorize(Policy = PermissionCodes.AdminAuditoriaVer)]
     public async Task<ActionResult<PagedResult<EventoAuditoriaDto>>> GetEventosAuditoria(
         [FromQuery] string? entidad, [FromQuery] long? usuarioId,
         [FromQuery] DateTimeOffset? desde, [FromQuery] DateTimeOffset? hasta,
@@ -124,31 +152,34 @@ public sealed class AlertasReportesArchivosAdminController(
         => Ok(await adminAuditoriaService.GetEventosAuditoriaAsync(entidad, usuarioId, desde, hasta, correlacionId, page, pageSize, ct));
 
     [HttpGet("admin/usuarios")]
-    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosVer)]
     public async Task<ActionResult<IReadOnlyList<UsuarioAdminDto>>> GetUsuarios(CancellationToken ct)
         => Ok(await adminAuditoriaService.GetUsuariosAsync(ct));
 
     [HttpPost("admin/usuarios")]
-    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosGestionar)]
     public async Task<ActionResult<UsuarioAdminDto>> UpsertUsuario([FromBody] UsuarioAdminUpsertRequest request, CancellationToken ct)
     {
+        await usuarioValidator.ValidateAndThrowAsync(request, ct);
         var user = await adminAuditoriaService.UpsertUsuarioAsync(request, ct);
         return Created($"/api/v1/admin/usuarios/{user.Id}", user);
     }
 
     [HttpPut("admin/usuarios/{id:long}")]
-    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosGestionar)]
     public async Task<ActionResult<UsuarioAdminDto>> UpdateUsuario(
         [FromRoute] long id,
         [FromBody] UsuarioAdminUpsertRequest request,
         CancellationToken ct)
     {
-        var user = await adminAuditoriaService.UpsertUsuarioAsync(request with { Id = id }, ct);
+        var req = request with { Id = id };
+        await usuarioValidator.ValidateAndThrowAsync(req, ct);
+        var user = await adminAuditoriaService.UpsertUsuarioAsync(req, ct);
         return Ok(user);
     }
 
     [HttpPatch("admin/usuarios/{id:long}/estado")]
-    [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
+    [Authorize(Policy = PermissionCodes.AdminUsuariosGestionar)]
     public async Task<ActionResult<UsuarioAdminDto>> SetUsuarioEstado(
         [FromRoute] long id,
         [FromBody] UsuarioEstadoRequest request,
@@ -164,7 +195,9 @@ public sealed class AlertasReportesArchivosAdminController(
     [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]
     public async Task<ActionResult<RolAdminDto>> CreateRol([FromBody] RolAdminUpsertRequest request, CancellationToken ct)
     {
-        var rol = await adminAuditoriaService.UpsertRolAsync(request with { Id = null }, ct);
+        var req = request with { Id = null };
+        await rolValidator.ValidateAndThrowAsync(req, ct);
+        var rol = await adminAuditoriaService.UpsertRolAsync(req, ct);
         return Created($"/api/v1/admin/roles/{rol.Id}", rol);
     }
 
@@ -174,7 +207,11 @@ public sealed class AlertasReportesArchivosAdminController(
         [FromRoute] long id,
         [FromBody] RolAdminUpsertRequest request,
         CancellationToken ct)
-        => Ok(await adminAuditoriaService.UpsertRolAsync(request with { Id = id }, ct));
+    {
+        var req = request with { Id = id };
+        await rolValidator.ValidateAndThrowAsync(req, ct);
+        return Ok(await adminAuditoriaService.UpsertRolAsync(req, ct));
+    }
 
     [HttpGet("admin/permisos")]
     [Authorize(Policy = PermissionCodes.AdminUsuariosRoles)]

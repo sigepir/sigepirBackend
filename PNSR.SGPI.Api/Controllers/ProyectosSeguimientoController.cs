@@ -15,7 +15,8 @@ public sealed class ProyectosSeguimientoController(
     ISeguimientoService seguimientoService,
     IValidator<SeguimientoSemanalRequest> seguimientoValidator,
     IValidator<ReprogramarHitoRequest> reprogramarValidator,
-    IValidator<ConciliarContrasteRequest> conciliarValidator) : ControllerBase
+    IValidator<ConciliarContrasteRequest> conciliarValidator,
+    IValidator<ProyeccionMensualRequest> proyeccionValidator) : ControllerBase
 {
     [HttpGet("dashboard/resumen")]
     [Authorize(Policy = PermissionCodes.DashboardVer)]
@@ -86,6 +87,43 @@ public sealed class ProyectosSeguimientoController(
         await seguimientoService.ConfirmarRevisionRiesgosAsync(cui, ct);
         return NoContent();
     }
+
+    [HttpGet("proyectos/{cui}/proyeccion-mensual")]
+    [Authorize(Policy = PermissionCodes.SeguimientoVer)]
+    public async Task<ActionResult<IReadOnlyList<ProyeccionMensualDto>>> GetProyeccionesMensuales(
+        [FromRoute] string cui, CancellationToken ct)
+        => Ok(await seguimientoService.GetProyeccionesMensualesAsync(cui, ct));
+
+    [HttpPost("proyectos/{cui}/proyeccion-mensual")]
+    [Authorize(Policy = PermissionCodes.ProyeccionMensualRegistrar)]
+    public async Task<ActionResult<ProyeccionMensualDto>> RegistrarProyeccionMensual(
+        [FromRoute] string cui,
+        [FromBody] ProyeccionMensualRequest request,
+        CancellationToken ct)
+    {
+        await proyeccionValidator.ValidateAndThrowAsync(request, ct);
+        return Ok(await seguimientoService.RegistrarProyeccionMensualAsync(cui, request, ct));
+    }
+
+    [HttpGet("proyectos/{cui}/cartas-fianza")]
+    [Authorize(Policy = PermissionCodes.ProyectosVer)]
+    public async Task<ActionResult<IReadOnlyList<CartaFianzaDto>>> GetCartasFianza(
+        [FromRoute] string cui, CancellationToken ct)
+        => Ok(await seguimientoService.GetCartasFianzaAsync(cui, ct));
+
+    [HttpPatch("proyectos/{cui}/cartas-fianza")]
+    [Authorize(Policy = PermissionCodes.CartasFianzaEditar)]
+    public async Task<ActionResult<IReadOnlyList<CartaFianzaDto>>> UpdateCartasFianza(
+        [FromRoute] string cui,
+        [FromBody] IReadOnlyDictionary<string, DateOnly> updates,
+        CancellationToken ct)
+        => Ok(await seguimientoService.UpdateCartasFianzaAsync(cui, updates, ct));
+
+    [HttpGet("proyectos/{cui}/valorizaciones")]
+    [Authorize(Policy = PermissionCodes.ProyectosVer)]
+    public async Task<ActionResult<IReadOnlyList<ValorizacionDto>>> GetValorizaciones(
+        [FromRoute] string cui, CancellationToken ct)
+        => Ok(await seguimientoService.GetValorizacionesAsync(cui, ct));
 
     private static int? ParseIfMatch(string? raw)
         => int.TryParse(raw?.Trim('"'), out var v) ? v : null;

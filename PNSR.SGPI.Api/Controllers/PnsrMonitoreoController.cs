@@ -1,0 +1,110 @@
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using PNSR.SGPI.Application.DTOs.Ssp;
+using PNSR.SGPI.Application.Interfaces;
+
+namespace PNSR.SGPI.Api.Controllers;
+
+/// <summary>
+/// API espejo de SSP-MVCS enriquecida para el Visor Geográfico Nacional (Mapa del Perú).
+/// Devuelve TODOS los proyectos activos del país sin paginación manteniendo la misma estructura JSON del SSP
+/// (`{ success, message, data, errors }`), añadiendo por proyecto los nodos de riesgo, priorizado,
+/// compromisos y obrasParalizadas (en desarrollo). Acceso público temporal sin JWT.
+/// </summary>
+[ApiController]
+[Route("api/v1/pnsr")]
+[AllowAnonymous]
+[Produces("application/json")]
+public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoService) : ControllerBase
+{
+    /// <summary>
+    /// Obtiene TODOS los proyectos del país (sin paginación) en el formato original del SSP-MVCS, enriquecidos con Riesgos, Priorizados, Compromisos y Obras Paralizadas.
+    /// </summary>
+    /// <remarks>
+    /// ### Contrato de compatibilidad con el Mapa Nacional (sin paginación)
+    /// - **Sin paginación:** cuando no se envía `idProyecto`, retorna **la cartera completa de todo el país** en un solo arreglo `data[]` para pintarlos directamente en el mapa del Perú.
+    /// - Conserva intacto el envelope `{ success, message, data, errors }` y **todos los campos originales del SSP** (`idProyecto`, `codigoUnificado`, `nomProyecto`, `depa`, `prov`, `dist`, `dCoordenada1`, `dCoordenada2`, etc.).
+    /// - Añade 4 nodos adicionales en cada objeto de `data[]` cruzados por `codigoUnificado` (CUI):
+    ///   1. `riesgo`: semáforo 5x5 (`nivelRiesgo`, `severidadSemaforo`, `colorHex`, `puntajeMaximo`, contadores por nivel, `alertasCriticas` e `items[]`).
+    ///   2. `priorizado`: proyectos priorizados (`esPriorizado`, `meta`, `fechaMeta`, `sustento`, `fechaDesde`). Independiente de compromisos/contingencia.
+    ///   3. `compromisos`: compromisos de la bandeja con su tipo (`esCompromiso`, `esContingencia`, `tipo`: `Compromiso` | `Contingencia`, `total`, `totalCompromiso`, `totalContingencia`, `pendientes`, `enCurso`, `cumplidos`, `vencidos` e `items[]`).
+    ///   4. `obrasParalizadas`: nodo reservado en desarrollo (`{ "enDesarrollo": true, "estadoModulo": "EN_DESARROLLO", "esParalizada": null, "detalle": null }`).
+    ///
+    /// ### Rendimiento y frescura de datos
+    /// - **Caché L1 pre-serializada (`byte[]` UTF-8) + `ETag`/`304 Not Modified`:** responde desde RAM en **&lt; 20 ms** comprimido con Brotli/Gzip. Si el cliente envía `If-None-Match` y no hubo cambios, responde `304 Not Modified` (0 bytes).
+    /// - **Caché L2 persistente en SQL Server (`[Ext].[CacheSspMonitoreoRaw]`):** sobrevive reinicios de IIS/servidor sin obligar al usuario a esperar al SSP externo.
+    /// - **Refresco automático SSP:** un worker en segundo plano actualiza `tipo=1` cada **10 minutos** (configurable en `SspApi:MonitoreoRefreshMinutes`).
+    /// - **Frescura en tiempo real (0 s) de datos locales:** cualquier cambio en riesgos, priorizados, compromisos o alertas invalida la caché al instante.
+    /// - **Detalle automático (`incluirDetalle`):** si se omite, vale `false` en carga nacional (`idProyecto == null`, ideal para pines) y `true` cuando se consulta un proyecto puntual (`idProyecto != null`, clic en un pin).
+    /// - **Cabeceras de diagnóstico:** `ETag`, `X-Data-Source` (`MEMORY_L1` | `SQL_L2` | `SSP_LIVE`), `X-Ssp-Updated-At`, `X-Total-Count` y `Server-Timing`.
+    /// </remarks>
+    /// <param name="tipo">Sección SSP (1 = Datos Generales y Ubicación, 2 = Financiamiento, 3 = Contratos, 4 = Avances, 5 = Liquidación, 6 = Adelantos, 7 = Cartas Fianza, 8 = Valorizaciones, 9 = Ampliaciones, 10 = Metas). Por defecto: 1.</param>
+    /// <param name="idProyecto">Opcional. ID interno del proyecto en SSP. Si se omite, devuelve TODOS los proyectos del país sin paginación.</param>
+    /// <param name="departamento">Filtro opcional sobre la cartera nacional por departamento (compara contra `depa`, insensible a mayúsculas). Ej.: `CUSCO`.</param>
+    /// <param name="provincia">Filtro opcional por provincia (compara contra `prov`).</param>
+    /// <param name="distrito">Filtro opcional por distrito (compara contra `dist`).</param>
+    /// <param name="nivelRiesgo">Filtro opcional por nivel de riesgo: `CRÍTICO`, `ALTA`, `MODERADA`, `BAJA`, `SIN_RIESGO` o `ALTOS` (`CRÍTICO` + `ALTA`).</param>
+    /// <param name="tipoCompromiso">Filtro opcional por tipo de compromiso en bandeja: `Compromiso` o `Contingencia`.</param>
+    /// <param name="soloPriorizados">Si es `true`, devuelve únicamente proyectos marcados como priorizados en la plataforma.</param>
+    /// <param name="soloConRiesgos">Si es `true`, devuelve únicamente proyectos que tienen al menos un riesgo activo.</param>
+    /// <param name="soloConCompromisosPendientes">Si es `true`, devuelve únicamente proyectos con compromisos pendientes, en curso o vencidos.</param>
+    /// <param name="incluirDetalle">Opcional. Si se omite, es `false` en carga nacional (`idProyecto == null`) y `true` cuando se envía `idProyecto`. En `false` omite `riesgo.items[]` y `compromisos.items[]` manteniendo todos los contadores y colores.</param>
+    /// <param name="soloActivos">Opcional. Por defecto `true` en carga nacional (`idProyecto == null`) para devolver únicamente los proyectos de la cartera activa (excluye desactivados, convenios/contratos resueltos, transferencias, post ejecución, concluidos y liquidados). Enviar `false` para incluir todo el histórico SSP.</param>
+    /// <param name="bypassCache">Por defecto `false`. Si es `true`, omite L1/L2 y consulta directamente al SSP y SQL Server.</param>
+    /// <param name="ct">Token de cancelación HTTP.</param>
+    /// <response code="200">Lista completa de proyectos activos del país en formato SSP enriquecido dentro del envelope `{ success, message, data, errors }`.</response>
+    /// <response code="304">Sin modificaciones respecto al `ETag` enviado en `If-None-Match`.</response>
+    /// <response code="400">Parámetro `tipo` fuera del rango permitido (1..10).</response>
+    [HttpGet("monitoreo")]
+    [ProducesResponseType(typeof(SspApiResponse<IReadOnlyList<JsonObject>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status304NotModified)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetMonitoreoEnriquecido(
+        [FromQuery] int tipo = 1,
+        [FromQuery] int? idProyecto = null,
+        [FromQuery] string? departamento = null,
+        [FromQuery] string? provincia = null,
+        [FromQuery] string? distrito = null,
+        [FromQuery] string? nivelRiesgo = null,
+        [FromQuery] string? tipoCompromiso = null,
+        [FromQuery] bool? soloPriorizados = null,
+        [FromQuery] bool? soloConRiesgos = null,
+        [FromQuery] bool? soloConCompromisosPendientes = null,
+        [FromQuery] bool? incluirDetalle = null,
+        [FromQuery] bool? soloActivos = null,
+        [FromQuery] bool bypassCache = false,
+        CancellationToken ct = default)
+    {
+        var filter = new PnsrMonitoreoFilter(
+            Departamento: departamento,
+            Provincia: provincia,
+            Distrito: distrito,
+            NivelRiesgo: nivelRiesgo,
+            TipoCompromiso: tipoCompromiso,
+            SoloPriorizados: soloPriorizados,
+            SoloConRiesgos: soloConRiesgos,
+            SoloConCompromisosPendientes: soloConCompromisosPendientes,
+            IncluirDetalle: incluirDetalle,
+            SoloActivos: soloActivos,
+            BypassCache: bypassCache);
+
+        var result = await monitoreoService.GetMonitoreoSspEnriquecidoRawAsync(tipo, idProyecto, filter, ct);
+
+        Response.Headers.ETag = result.ETag;
+        Response.Headers.CacheControl = "private, no-cache";
+        Response.Headers["X-Data-Source"] = result.DataSource;
+        Response.Headers["X-Ssp-Updated-At"] = result.SspUpdatedAtUtc.ToString("O");
+        Response.Headers["X-Total-Count"] = result.TotalCount.ToString();
+        Response.Headers["Server-Timing"] = $"total;dur={result.ElapsedMs}";
+
+        var ifNoneMatch = Request.Headers.IfNoneMatch.ToString();
+        if (!bypassCache && !string.IsNullOrWhiteSpace(ifNoneMatch)
+            && string.Equals(ifNoneMatch.Trim(), result.ETag, StringComparison.Ordinal))
+        {
+            return StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        return File(result.JsonBytes, "application/json; charset=utf-8");
+    }
+}
