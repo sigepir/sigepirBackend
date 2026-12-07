@@ -25,11 +25,12 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
     /// ### Contrato de compatibilidad con el Mapa Nacional (sin paginación)
     /// - **Sin paginación:** cuando no se envía `idProyecto`, retorna **la cartera completa de todo el país** en un solo arreglo `data[]` para pintarlos directamente en el mapa del Perú.
     /// - Conserva intacto el envelope `{ success, message, data, errors }` y **todos los campos originales del SSP** (`idProyecto`, `codigoUnificado`, `nomProyecto`, `depa`, `prov`, `dist`, `dCoordenada1`, `dCoordenada2`, etc.).
-    /// - Añade 4 nodos adicionales en cada objeto de `data[]` cruzados por `codigoUnificado` (CUI):
-    ///   1. `riesgo`: semáforo 5x5 (`nivelRiesgo`, `severidadSemaforo`, `colorHex`, `puntajeMaximo`, contadores por nivel, `alertasCriticas` e `items[]`).
-    ///   2. `priorizado`: proyectos priorizados (`esPriorizado`, `meta`, `fechaMeta`, `sustento`, `fechaDesde`). Independiente de compromisos/contingencia.
-    ///   3. `compromisos`: compromisos de la bandeja con su tipo (`esCompromiso`, `esContingencia`, `tipo`: `Compromiso` | `Contingencia`, `total`, `totalCompromiso`, `totalContingencia`, `pendientes`, `enCurso`, `cumplidos`, `vencidos` e `items[]`).
-    ///   4. `obrasParalizadas`: nodo reservado en desarrollo (`{ "enDesarrollo": true, "estadoModulo": "EN_DESARROLLO", "esParalizada": null, "detalle": null }`).
+    /// - Añade campos/nodos adicionales en cada objeto de `data[]` cruzados por `codigoUnificado` (CUI):
+    ///   1. `ubigeoDistrito` (`"200304"`) y `ubigeoProyecto` (`{ departamento, provincia, distrito, ccpp, ccppLista, fuente }`): UBIGEO oficial INEI normalizado a 2/4/6/10 dígitos (sin espacios) manteniendo intacto el campo original `ubigeo` de SSP.
+    ///   2. `riesgo`: semáforo 5x5 (`nivelRiesgo`, `severidadSemaforo`, `colorHex`, `puntajeMaximo`, contadores por nivel, `alertasCriticas` e `items[]`).
+    ///   3. `priorizado`: proyectos priorizados (`esPriorizado`, `meta`, `fechaMeta`, `sustento`, `fechaDesde`). Independiente de compromisos/contingencia.
+    ///   4. `compromisos`: compromisos de la bandeja con su tipo (`esCompromiso`, `esContingencia`, `tipo`: `Compromiso` | `Contingencia`, `total`, `totalCompromiso`, `totalContingencia`, `pendientes`, `enCurso`, `cumplidos`, `vencidos` e `items[]`).
+    ///   5. `obrasParalizadas`: nodo reservado en desarrollo (`{ "enDesarrollo": true, "estadoModulo": "EN_DESARROLLO", "esParalizada": null, "detalle": null }`).
     ///
     /// ### Rendimiento y frescura de datos
     /// - **Caché L1 pre-serializada (`byte[]` UTF-8) + `ETag`/`304 Not Modified`:** responde desde RAM en **&lt; 20 ms** comprimido con Brotli/Gzip. Si el cliente envía `If-None-Match` y no hubo cambios, responde `304 Not Modified` (0 bytes).
@@ -41,6 +42,7 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
     /// </remarks>
     /// <param name="tipo">Sección SSP (1 = Datos Generales y Ubicación, 2 = Financiamiento, 3 = Contratos, 4 = Avances, 5 = Liquidación, 6 = Adelantos, 7 = Cartas Fianza, 8 = Valorizaciones, 9 = Ampliaciones, 10 = Metas). Por defecto: 1.</param>
     /// <param name="idProyecto">Opcional. ID interno del proyecto en SSP. Si se omite, devuelve TODOS los proyectos del país sin paginación.</param>
+    /// <param name="ubigeo">Filtro opcional por código UBIGEO INEI por prefijo: 2 dígitos (departamento, ej. `08`), 4 dígitos (provincia, ej. `0812`), 6 dígitos (distrito, ej. `081202`) o 10 dígitos (centro poblado).</param>
     /// <param name="departamento">Filtro opcional sobre la cartera nacional por departamento (compara contra `depa`, insensible a mayúsculas). Ej.: `CUSCO`.</param>
     /// <param name="provincia">Filtro opcional por provincia (compara contra `prov`).</param>
     /// <param name="distrito">Filtro opcional por distrito (compara contra `dist`).</param>
@@ -63,6 +65,7 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
     public async Task<IActionResult> GetMonitoreoEnriquecido(
         [FromQuery] int tipo = 1,
         [FromQuery] int? idProyecto = null,
+        [FromQuery] string? ubigeo = null,
         [FromQuery] string? departamento = null,
         [FromQuery] string? provincia = null,
         [FromQuery] string? distrito = null,
@@ -77,6 +80,7 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
         CancellationToken ct = default)
     {
         var filter = new PnsrMonitoreoFilter(
+            Ubigeo: ubigeo,
             Departamento: departamento,
             Provincia: provincia,
             Distrito: distrito,

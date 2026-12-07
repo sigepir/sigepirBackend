@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -43,7 +44,15 @@ public sealed class PnsrMonitoreoService(
     TimeProvider timeProvider,
     ILogger<PnsrMonitoreoService> logger) : IPnsrMonitoreoService
 {
-    private const string SspIdToCuiCacheKey = "pnsr:ssp:idproyecto_to_cui";
+    private const string SspIdToMetaCacheKey = "pnsr:ssp:idproyecto_to_meta";
+    private sealed record SspIdMeta(string Cui, string? Depa, string? Prov, string? Dist, string? UbigeoRaw);
+    private sealed record ParsedUbigeoInfo(
+        string? Departamento,
+        string? Provincia,
+        string? Distrito,
+        string? Ccpp,
+        IReadOnlyList<string> CcppLista,
+        string? Fuente);
     private const int SspInternalFetchPageSize = 500;
     private const int SspParallelBatchPages = 2;
     private const int SspInternalMaxPages = 40;
@@ -283,13 +292,21 @@ public sealed class PnsrMonitoreoService(
         if (rawRows.Count == 0)
             return [];
 
-        var idToCuiMap = memoryCache.GetOrCreate(SspIdToCuiCacheKey, entry =>
+        var idToMetaMap = memoryCache.GetOrCreate(SspIdToMetaCacheKey, entry =>
         {
             entry.SlidingExpiration = TimeSpan.FromHours(4);
-            return new ConcurrentDictionary<int, string>();
+            return new ConcurrentDictionary<int, SspIdMeta>();
         })!;
 
+        var firstHasCui = TryReadStringNode(rawRows[0], "codigoUnificado") is not null;
+        if (!firstHasCui && idToMetaMap.IsEmpty)
+        {
+            var tipo1Payload = await GetOrLoadSspPayloadAsync(SspSeccionTipo.DatosGeneralesUbicacion, idProyecto: null, bypassCache: false, ct);
+            PopulateIdMetaMap(tipo1Payload.Rows, idToMetaMap);
+        }
+
         var rowCuis = new string?[rawRows.Count];
+        var rowMetas = new SspIdMeta?[rawRows.Count];
         for (var i = 0; i < rawRows.Count; i++)
         {
             var obj = rawRows[i];
@@ -299,12 +316,20 @@ public sealed class PnsrMonitoreoService(
             if (!string.IsNullOrWhiteSpace(cui))
             {
                 cui = cui.Trim();
+                var meta = new SspIdMeta(
+                    cui,
+                    TryReadStringNode(obj, "depa") ?? TryReadStringNode(obj, "departamento"),
+                    TryReadStringNode(obj, "prov") ?? TryReadStringNode(obj, "provincia"),
+                    TryReadStringNode(obj, "dist") ?? TryReadStringNode(obj, "distrito"),
+                    TryReadStringNode(obj, "ubigeo"));
                 if (idPry.HasValue)
-                    idToCuiMap[idPry.Value] = cui;
+                    idToMetaMap[idPry.Value] = meta;
+                rowMetas[i] = meta;
             }
-            else if (idPry.HasValue && idToCuiMap.TryGetValue(idPry.Value, out var cachedCui))
+            else if (idPry.HasValue && idToMetaMap.TryGetValue(idPry.Value, out var cachedMeta))
             {
-                cui = cachedCui;
+                cui = cachedMeta.Cui;
+                rowMetas[i] = cachedMeta;
             }
 
             rowCuis[i] = cui;
@@ -312,16 +337,18 @@ public sealed class PnsrMonitoreoService(
 
         var enrichmentByCui = await GetCachedLocalEnrichmentSnapshotAsync(scopeKey, localVersion, opts.BypassCache, ct);
 
-        var hasDepFilter = !string.IsNullOrWhiteSpace(opts.Departamento);
-        var hasProvFilter = !string.IsNullOrWhiteSpace(opts.Provincia);
-        var hasDistFilter = !string.IsNullOrWhiteSpace(opts.Distrito);
-        var hasRiskFilter = !string.IsNullOrWhiteSpace(opts.NivelRiesgo);
-        var hasTipoCompFilter = !string.IsNullOrWhiteSpace(opts.TipoCompromiso);
-        var depFilter = opts.Departamento?.Trim();
-        var provFilter = opts.Provincia?.Trim();
-        var distFilter = opts.Distrito?.Trim();
-        var riskFilter = opts.NivelRiesgo?.Trim().ToUpperInvariant();
-        var tipoCompFilter = opts.TipoCompromiso?.Trim();
+        var ubigeoFilter = ExtractDigits(opts.Ubigeo);
+        var depFilter = NormalizeText(opts.Departamento);
+        var provFilter = NormalizeText(opts.Provincia);
+        var distFilter = NormalizeText(opts.Distrito);
+        var riskFilter = NormalizeText(opts.NivelRiesgo);
+        var tipoCompFilter = NormalizeText(opts.TipoCompromiso);
+        var hasUbigeoFilter = ubigeoFilter.Length > 0;
+        var hasDepFilter = depFilter.Length > 0;
+        var hasProvFilter = provFilter.Length > 0;
+        var hasDistFilter = distFilter.Length > 0;
+        var hasRiskFilter = riskFilter.Length > 0;
+        var hasTipoCompFilter = tipoCompFilter.Length > 0;
 
         var applyActiveFilter = soloActivos && enrichmentByCui.Count > 0;
         var enriched = new List<JsonObject>(applyActiveFilter ? enrichmentByCui.Count : rawRows.Count);
@@ -329,26 +356,34 @@ public sealed class PnsrMonitoreoService(
         {
             var cachedRow = rawRows[i];
             var cui = rowCuis[i];
+            var rowMeta = rowMetas[i];
             var info = !string.IsNullOrWhiteSpace(cui) && enrichmentByCui.TryGetValue(cui, out var found)
                 ? found
                 : null;
 
             if (applyActiveFilter && info is null) continue;
 
-            if (hasDepFilter && !MatchesLocation(cachedRow, "depa", "departamento", depFilter!)) continue;
-            if (hasProvFilter && !MatchesLocation(cachedRow, "prov", "provincia", provFilter!)) continue;
-            if (hasDistFilter && !MatchesLocation(cachedRow, "dist", "distrito", distFilter!)) continue;
+            var ubigeoInfo = ParseUbigeo(
+                TryReadStringNode(cachedRow, "ubigeo") ?? rowMeta?.UbigeoRaw,
+                info?.FallbackUbigeo6);
+
+            if (hasUbigeoFilter && !MatchesUbigeo(ubigeoInfo, ubigeoFilter)) continue;
+            if (hasDepFilter && !MatchesLocation(cachedRow, rowMeta?.Depa, "depa", "departamento", depFilter)) continue;
+            if (hasProvFilter && !MatchesLocation(cachedRow, rowMeta?.Prov, "prov", "provincia", provFilter)) continue;
+            if (hasDistFilter && !MatchesLocation(cachedRow, rowMeta?.Dist, "dist", "distrito", distFilter)) continue;
 
             if (opts.SoloPriorizados == true && (info is null || !info.EsPriorizado)) continue;
-            if (hasTipoCompFilter && (info is null || !MatchesTipoCompromiso(info, tipoCompFilter!))) continue;
+            if (hasTipoCompFilter && (info is null || !MatchesTipoCompromiso(info, tipoCompFilter))) continue;
             if (opts.SoloConRiesgos == true && (info is null || info.RiesgosTotalActivos == 0)) continue;
             if (opts.SoloConCompromisosPendientes == true
                 && (info is null || (info.CompromisosPendientes + info.CompromisosEnCurso + info.CompromisosVencidos) == 0)) continue;
 
-            if (hasRiskFilter && !MatchesRiskLevel(info?.NivelRiesgo ?? "SIN_RIESGO", riskFilter!)) continue;
+            if (hasRiskFilter && !MatchesRiskLevel(info?.NivelRiesgo ?? "SIN_RIESGO", riskFilter)) continue;
 
             var row = (JsonObject)cachedRow.DeepClone();
 
+            row["ubigeoDistrito"] = ubigeoInfo.Distrito;
+            row["ubigeoProyecto"] = BuildUbigeoNode(ubigeoInfo);
             row["riesgo"] = BuildRiesgoNode(info, incluirDetalle);
             row["priorizado"] = BuildPriorizadoNode(info);
             row["compromisos"] = BuildCompromisosNode(info, incluirDetalle);
@@ -685,7 +720,8 @@ public sealed class PnsrMonitoreoService(
                 : "units:" + string.Join(",", currentUser.AllowedUnitIds.OrderBy(x => x));
 
     private static bool HasActiveFilters(PnsrMonitoreoFilter f) =>
-        !string.IsNullOrWhiteSpace(f.Departamento)
+        !string.IsNullOrWhiteSpace(f.Ubigeo)
+        || !string.IsNullOrWhiteSpace(f.Departamento)
         || !string.IsNullOrWhiteSpace(f.Provincia)
         || !string.IsNullOrWhiteSpace(f.Distrito)
         || !string.IsNullOrWhiteSpace(f.NivelRiesgo)
@@ -790,6 +826,13 @@ public sealed class PnsrMonitoreoService(
 
         if (pgs.Count == 0)
             return new Dictionary<string, ProjectEnrichmentSnapshot>(StringComparer.OrdinalIgnoreCase);
+
+        var ubigeoByCui = (await db.CacheSspProyectos.AsNoTracking()
+                .Where(c => c.Ubigeo != null)
+                .Select(c => new { c.Cui, c.Ubigeo!.CodigoUbigeo })
+                .ToListAsync(ct))
+            .GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().CodigoUbigeo, StringComparer.OrdinalIgnoreCase);
 
         var pgIds = pgs.Select(p => p.ProyectoGestionId).ToHashSet();
         var filterByIds = pgIds.Count <= 200;
@@ -903,6 +946,7 @@ public sealed class PnsrMonitoreoService(
                 c.EstadoCompromiso)).ToList();
 
             result[pg.Cui] = new ProjectEnrichmentSnapshot(
+                FallbackUbigeo6: ubigeoByCui.GetValueOrDefault(pg.Cui),
                 NivelRiesgo: string.IsNullOrWhiteSpace(nivel) ? "SIN_RIESGO" : nivel,
                 SeveridadSemaforo: semaforo,
                 ColorHex: colorHex,
@@ -1026,29 +1070,150 @@ public sealed class PnsrMonitoreoService(
         };
     }
 
-    private static bool MatchesTipoCompromiso(ProjectEnrichmentSnapshot info, string expected) =>
-        expected.ToUpperInvariant() switch
+    private static void PopulateIdMetaMap(IReadOnlyList<JsonObject> rows, ConcurrentDictionary<int, SspIdMeta> map)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var obj = rows[i];
+            var cui = TryReadStringNode(obj, "codigoUnificado");
+            var idPry = TryReadIntNode(obj, "idProyecto");
+            if (idPry.HasValue && !string.IsNullOrWhiteSpace(cui))
+            {
+                map[idPry.Value] = new SspIdMeta(
+                    cui.Trim(),
+                    TryReadStringNode(obj, "depa") ?? TryReadStringNode(obj, "departamento"),
+                    TryReadStringNode(obj, "prov") ?? TryReadStringNode(obj, "provincia"),
+                    TryReadStringNode(obj, "dist") ?? TryReadStringNode(obj, "distrito"),
+                    TryReadStringNode(obj, "ubigeo"));
+            }
+        }
+    }
+
+    private static string ExtractDigits(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var sb = new StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            if (char.IsAsciiDigit(ch))
+                sb.Append(ch);
+        }
+
+        return sb.ToString();
+    }
+
+    private static ParsedUbigeoInfo ParseUbigeo(string? rawSspUbigeo, string? fallbackUbigeo6)
+    {
+        var ccppLista = new List<string>();
+        string? dist6 = null;
+        string? fuente = null;
+
+        if (!string.IsNullOrWhiteSpace(rawSspUbigeo))
+        {
+            var parts = rawSspUbigeo.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            foreach (var part in parts)
+            {
+                var digits = ExtractDigits(part);
+                if (digits.Length < 6) continue;
+
+                dist6 ??= digits[..6];
+                if (digits.Length >= 10)
+                {
+                    var ccpp10 = digits[..10];
+                    if (!ccppLista.Contains(ccpp10))
+                        ccppLista.Add(ccpp10);
+                }
+            }
+
+            if (dist6 is not null && dist6 != "000000")
+                fuente = "SSP";
+            else
+                dist6 = null;
+        }
+
+        if (dist6 is null && !string.IsNullOrWhiteSpace(fallbackUbigeo6))
+        {
+            var fbDigits = ExtractDigits(fallbackUbigeo6);
+            if (fbDigits.Length >= 6 && fbDigits[..6] != "000000")
+            {
+                dist6 = fbDigits[..6];
+                fuente = "BD_LOCAL";
+            }
+        }
+
+        return new ParsedUbigeoInfo(
+            Departamento: dist6 is not null ? dist6[..2] : null,
+            Provincia: dist6 is not null ? dist6[..4] : null,
+            Distrito: dist6,
+            Ccpp: ccppLista.Count > 0 ? ccppLista[0] : null,
+            CcppLista: ccppLista,
+            Fuente: fuente);
+    }
+
+    private static JsonObject BuildUbigeoNode(ParsedUbigeoInfo ub)
+    {
+        var ccppArr = new JsonArray();
+        foreach (var code in ub.CcppLista)
+            ccppArr.Add(code);
+
+        return new JsonObject
+        {
+            ["departamento"] = ub.Departamento,
+            ["provincia"] = ub.Provincia,
+            ["distrito"] = ub.Distrito,
+            ["ccpp"] = ub.Ccpp,
+            ["ccppLista"] = ccppArr,
+            ["fuente"] = ub.Fuente
+        };
+    }
+
+    private static bool MatchesUbigeo(ParsedUbigeoInfo ub, string digitsFilter)
+    {
+        if (digitsFilter.Length > 6)
+            return ub.CcppLista.Any(c => c.StartsWith(digitsFilter, StringComparison.Ordinal));
+
+        return ub.Distrito is not null && ub.Distrito.StartsWith(digitsFilter, StringComparison.Ordinal);
+    }
+
+    private static string NormalizeText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var formD = value.Trim().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(formD.Length);
+        foreach (var ch in formD)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+                sb.Append(char.ToUpperInvariant(ch));
+        }
+
+        return sb.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    private static bool MatchesTipoCompromiso(ProjectEnrichmentSnapshot info, string expectedNormalized) =>
+        expectedNormalized switch
         {
             "COMPROMISO" => info.CompromisosTipoCompromiso > 0,
             "CONTINGENCIA" => info.CompromisosTipoContingencia > 0,
+            "AMBOS" => info.CompromisosTipoCompromiso > 0 && info.CompromisosTipoContingencia > 0,
             _ => false
         };
 
-    private static bool MatchesLocation(JsonObject row, string primaryProp, string fallbackProp, string expected)
+    private static bool MatchesLocation(JsonObject row, string? cachedMetaValue, string primaryProp, string fallbackProp, string expectedNormalized)
     {
-        var val = TryReadStringNode(row, primaryProp) ?? TryReadStringNode(row, fallbackProp);
-        return !string.IsNullOrWhiteSpace(val) && val.Trim().Equals(expected, StringComparison.OrdinalIgnoreCase);
+        var val = TryReadStringNode(row, primaryProp) ?? TryReadStringNode(row, fallbackProp) ?? cachedMetaValue;
+        return !string.IsNullOrWhiteSpace(val) && NormalizeText(val) == expectedNormalized;
     }
 
     private static bool MatchesRiskLevel(string actualNivel, string expectedNormalized) =>
         expectedNormalized switch
         {
             "ALTOS" => actualNivel is "CRÍTICO" or "ALTA",
-            "CRIT" or "CRITICO" or "CRÍTICO" => actualNivel == "CRÍTICO",
+            "CRIT" or "CRITICO" => actualNivel == "CRÍTICO",
             "ALTO" or "ALTA" => actualNivel == "ALTA",
-            "MODERADO" or "MODERADA" => actualNivel == "MODERADA",
+            "MEDIO" or "MEDIA" or "MODERADO" or "MODERADA" => actualNivel == "MODERADA",
             "BAJO" or "BAJA" => actualNivel == "BAJA",
-            _ => string.Equals(actualNivel, expectedNormalized, StringComparison.OrdinalIgnoreCase)
+            "SIN_RIESGO" or "SIN RIESGO" or "NINGUNO" => actualNivel == "SIN_RIESGO",
+            _ => NormalizeText(actualNivel) == expectedNormalized
         };
 
     private static (string Semaforo, string ColorHex) MapRiskSemaforoAndColor(string? riskLevel) =>
@@ -1102,6 +1267,7 @@ public sealed class PnsrMonitoreoService(
         string Estado);
 
     private sealed record ProjectEnrichmentSnapshot(
+        string? FallbackUbigeo6,
         string NivelRiesgo,
         string SeveridadSemaforo,
         string ColorHex,

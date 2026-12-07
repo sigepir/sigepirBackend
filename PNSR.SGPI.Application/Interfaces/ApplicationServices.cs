@@ -126,6 +126,7 @@ public interface IAdminAuditoriaService
 /// Todos los campos son opcionales; si no se envían, el endpoint devuelve toda la cartera nacional.
 /// </summary>
 public sealed record PnsrMonitoreoFilter(
+    string? Ubigeo = null,
     string? Departamento = null,
     string? Provincia = null,
     string? Distrito = null,
