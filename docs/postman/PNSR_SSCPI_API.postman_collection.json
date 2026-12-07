@@ -1,0 +1,2456 @@
+{
+  "info": {
+    "_postman_id": "d90e9d8a-4162-4603-b5b3-21d3cfce2e3d",
+    "name": "PNSR SSCPI — API Backend (.NET 10)",
+    "description": "Colección completa de los 70 endpoints REST del Sistema de Seguimiento de Proyectos de Inversión (SSCPI - PNSR / MVCS).\n\n### Inicio rápido\n1. Importa esta colección y uno de los archivos de Environment (`Local`, `Dev Server` o `Prod`).\n2. Selecciona el entorno en la esquina superior derecha de Postman.\n3. Ejecuta **01. Autenticación y Menús → Iniciar Sesión (Login)**: el script guarda automáticamente `accessToken` y `refreshToken`.\n4. Todos los demás endpoints protegidos heredan `Bearer {{accessToken}}` y envían automáticamente `X-Correlation-Id` e `Idempotency-Key`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Agrega automáticamente X-Correlation-Id y, en escrituras, Idempotency-Key si no se especificó.",
+          "if (!pm.request.headers.has('X-Correlation-Id')) {",
+          "    pm.request.headers.add({ key: 'X-Correlation-Id', value: pm.variables.replaceIn('{{$guid}}') });",
+          "}",
+          "const method = pm.request.method.toUpperCase();",
+          "if (['POST', 'PUT', 'PATCH'].includes(method) && !pm.request.headers.has('Idempotency-Key')) {",
+          "    pm.request.headers.add({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00. Salud y Diagnóstico (Health)",
+      "description": "Endpoints públicos de monitoreo de disponibilidad de la API y conexión a SQL Server (`BD_SSCPI`).",
+      "item": [
+        {
+          "name": "Health Check General",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Verifica el estado general de la API y la conectividad a SQL Server.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Health Readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "description": "Indica si el servicio está listo para recibir tráfico (incluye check de SQL Server).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Health Liveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "description": "Indica si el proceso ASP.NET Core está vivo (sin checks externos).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "01. Autenticación y Menús",
+      "description": "Flujo JWT (`login`, `refresh`, `logout`), perfil autenticado (`/auth/me`), preferencias de navegación y menú dinámico RBAC.",
+      "item": [
+        {
+          "name": "Iniciar Sesión (Login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Autentica usuario y guarda automáticamente `accessToken`, `refreshToken` y `usuarioId` en el entorno activo. Rate limit: 15 req/min.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"{{loginCorreo}}\",\n  \"clave\": \"{{loginClave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login exitoso (HTTP 200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json.accessToken) {",
+                  "        pm.environment.set('accessToken', json.accessToken);",
+                  "    }",
+                  "    if (json.refreshToken) {",
+                  "        pm.environment.set('refreshToken', json.refreshToken);",
+                  "    }",
+                  "    if (json.perfil && json.perfil.usuario && json.perfil.usuario.id) {",
+                  "        pm.environment.set('usuarioId', String(json.perfil.usuario.id));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Renovar Token (Refresh)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Renueva el JWT usando `{{refreshToken}}` y actualiza automáticamente las variables de entorno.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refresh exitoso (HTTP 200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json.accessToken) pm.environment.set('accessToken', json.accessToken);",
+                  "    if (json.refreshToken) pm.environment.set('refreshToken', json.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cerrar Sesión (Logout)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Revoca la sesión activa del usuario autenticado."
+          },
+          "response": []
+        },
+        {
+          "name": "Obtener Perfil Actual (Me)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Retorna usuario, roles, permisos atómicos, alcance de unidades, menú dinámico y `fechaCorte` vigente."
+          },
+          "response": []
+        },
+        {
+          "name": "Actualizar Preferencia de Navegación",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me/preferencias",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me",
+                "preferencias"
+              ]
+            },
+            "description": "Actualiza la preferencia visual del sidebar del usuario (`fijo`, `iconos` u `oculto`).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preferenciaNav\": \"fijo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Obtener Mis Menús",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menus/mios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "menus",
+                "mios"
+              ]
+            },
+            "description": "Devuelve únicamente los ítems de menú habilitados según los permisos RBAC del usuario."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02. Catálogos y Parámetros",
+      "description": "Catálogos maestros, UBIGEO en cascada, escalas de riesgo OECE, parámetros globales y calendario de cortes.",
+      "item": [
+        {
+          "name": "Obtener Todos los Catálogos (Lote)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogos"
+              ]
+            },
+            "description": "Retorna en una sola llamada las tablas maestras, unidades orgánicas, escalas de riesgo y tipos de alerta."
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Unidades Orgánicas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogos/unidades-organicas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogos",
+                "unidades-organicas"
+              ]
+            },
+            "description": "Lista las unidades orgánicas activas del PNSR (UTP, PIASAR, AMAZONIA_RURAL, UPP, DE, etc.)."
+          },
+          "response": []
+        },
+        {
+          "name": "Obtener Escalas de Riesgo y Umbrales",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogos/escalas-riesgo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogos",
+                "escalas-riesgo"
+              ]
+            },
+            "description": "Retorna escalas de Probabilidad, Impacto y umbral vigente (matriz 5x5)."
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Tipos de Alerta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogos/tipos-alerta",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogos",
+                "tipos-alerta"
+              ]
+            },
+            "description": "Catálogo de reglas y severidades de alertas del sistema."
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar UBIGEO en Cascada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogos/ubigeo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogos",
+                "ubigeo"
+              ],
+              "query": [
+                {
+                  "key": "dep",
+                  "value": "CUSCO",
+                  "description": "Nombre o código de departamento",
+                  "disabled": true
+                },
+                {
+                  "key": "prov",
+                  "value": "CUSCO",
+                  "description": "Nombre o código de provincia",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Permite filtrar departamentos, provincias o distritos mediante `dep` y `prov`."
+          },
+          "response": []
+        },
+        {
+          "name": "Obtener Catálogo por Código",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogos/{{catalogoCodigo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogos",
+                "{{catalogoCodigo}}"
+              ]
+            },
+            "description": "Obtiene los ítems de un catálogo maestro específico (p. ej. `CATEGORIA_RIESGO`, `ETAPA_PROYECTO`, `ESTADO_PROYECTO`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Obtener Configuración de Parámetros",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parametros",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "parametros"
+              ]
+            },
+            "description": "Requiere permiso `parametros.ver`. Devuelve parámetros globales, escalas, anticipaciones y categorías de riesgo."
+          },
+          "response": []
+        },
+        {
+          "name": "Actualizar Parámetros del Sistema",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parametros",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "parametros"
+              ]
+            },
+            "description": "Requiere permiso `parametros.editar`. Actualiza parámetros/umbrales y recalcula alertas automáticamente.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"parametros\": {\n    \"alertas.dias_inactividad_seguimiento\": \"14\"\n  },\n  \"escalasProbabilidad\": {\n    \"P1\": 0.1,\n    \"P2\": 0.3,\n    \"P3\": 0.5,\n    \"P4\": 0.7,\n    \"P5\": 0.9\n  },\n  \"escalasImpacto\": {\n    \"I1\": 0.05,\n    \"I2\": 0.1,\n    \"I3\": 0.2,\n    \"I4\": 0.4,\n    \"I5\": 0.8\n  },\n  \"corteBajaMax\": 0.04,\n  \"corteAltaMin\": 0.14,\n  \"anticipaciones\": [\n    {\n      \"unidadCodigo\": \"UTP\",\n      \"cui\": null,\n      \"diasHito\": 15,\n      \"diasAccion\": 7\n    }\n  ],\n  \"nuevasCategoriasRiesgo\": [],\n  \"motivo\": \"Ajuste trimestral de umbrales UPP\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Restablecer Escalas OECE Base",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parametros/restablecer-oece",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "parametros",
+                "restablecer-oece"
+              ]
+            },
+            "description": "Requiere permiso `parametros.editar`. Restaura las escalas y umbrales estándar OECE y recalcula alertas."
+          },
+          "response": []
+        },
+        {
+          "name": "Obtener Calendario de Cortes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parametros/calendario-cortes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "parametros",
+                "calendario-cortes"
+              ]
+            },
+            "description": "Requiere permiso `parametros.ver`. Devuelve la configuración de cortes semanales, mensuales y feriados."
+          },
+          "response": []
+        },
+        {
+          "name": "Actualizar Calendario de Cortes",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parametros/calendario-cortes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "parametros",
+                "calendario-cortes"
+              ]
+            },
+            "description": "Requiere permiso `cortes.configurar`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"semA\": 4,\n  \"semAH\": \"18:00\",\n  \"semV\": 5,\n  \"semVH\": \"17:00\",\n  \"menN\": 25,\n  \"menH\": \"18:00\",\n  \"feriados\": [\n    \"2026-07-28\",\n    \"2026-07-29\",\n    \"2026-12-25\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03. Dashboard, Cartera y Seguimiento",
+      "description": "Resumen ejecutivo, búsqueda global, cartera paginada, ficha 360°, hitos, contrastes, seguimiento semanal, proyecciones mensuales, cartas fianza y valorizaciones.",
+      "item": [
+        {
+          "name": "Dashboard Resumen Ejecutivo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dashboard/resumen",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "resumen"
+              ],
+              "query": [
+                {
+                  "key": "uo",
+                  "value": "UTP",
+                  "description": "Código de unidad orgánica",
+                  "disabled": true
+                },
+                {
+                  "key": "pri",
+                  "value": "SI",
+                  "description": "Filtro de priorización",
+                  "disabled": true
+                },
+                {
+                  "key": "tipoCartera",
+                  "value": "ACTIVA",
+                  "description": "Tipo de cartera",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Requiere permiso `dashboard.ver`. KPIs, ejecución PIM/Devengado por unidad y matriz 5x5."
+          },
+          "response": []
+        },
+        {
+          "name": "Búsqueda Global",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/busqueda?q={{cui}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "busqueda"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{cui}}",
+                  "description": "Término de búsqueda (CUI o texto)"
+                }
+              ]
+            },
+            "description": "Requiere permiso `proyectos.ver`. Busca por CUI, nombre de proyecto, riesgos o compromisos."
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Proyectos (Paginado y Filtros)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos?page=1&pageSize=25&sort=riesgo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Número de página"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "25",
+                  "description": "Tamaño de página"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Búsqueda por CUI o nombre",
+                  "disabled": true
+                },
+                {
+                  "key": "uo",
+                  "value": "UTP",
+                  "description": "Unidad orgánica",
+                  "disabled": true
+                },
+                {
+                  "key": "tipoCartera",
+                  "value": "",
+                  "description": "Tipo de cartera",
+                  "disabled": true
+                },
+                {
+                  "key": "dep",
+                  "value": "CUSCO",
+                  "description": "Departamento",
+                  "disabled": true
+                },
+                {
+                  "key": "prov",
+                  "value": "",
+                  "description": "Provincia",
+                  "disabled": true
+                },
+                {
+                  "key": "dist",
+                  "value": "",
+                  "description": "Distrito",
+                  "disabled": true
+                },
+                {
+                  "key": "etapa",
+                  "value": "",
+                  "description": "Etapa del proyecto",
+                  "disabled": true
+                },
+                {
+                  "key": "est",
+                  "value": "",
+                  "description": "Estado del proyecto",
+                  "disabled": true
+                },
+                {
+                  "key": "niv",
+                  "value": "ALTA",
+                  "description": "Nivel de riesgo",
+                  "disabled": true
+                },
+                {
+                  "key": "culm",
+                  "value": "",
+                  "description": "Estado de culminación",
+                  "disabled": true
+                },
+                {
+                  "key": "pri",
+                  "value": "",
+                  "description": "Priorización",
+                  "disabled": true
+                },
+                {
+                  "key": "mine",
+                  "value": "false",
+                  "description": "Solo proyectos asignados al usuario",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "riesgo",
+                  "description": "Ordenamiento (riesgo, pim, dev, fis)"
+                }
+              ]
+            },
+            "description": "Requiere permiso `proyectos.ver`. Cartera paginada con filtros por unidad, ubicación, etapa, estado y nivel de riesgo."
+          },
+          "response": []
+        },
+        {
+          "name": "Obtener Ficha 360° de Proyecto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}"
+              ]
+            },
+            "description": "Requiere permiso `proyectos.ver`. Retorna resumen, presupuesto, proyección, lectura IA, Curva S, hitos, riesgos, compromisos y contrastes."
+          },
+          "response": []
+        },
+        {
+          "name": "Reprogramar Hito de Proyecto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "If-Match",
+                "value": "\"1\"",
+                "description": "Versión actual del hito (concurrencia optimista)",
+                "disabled": true
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/hitos/{{hitoId}}/reprogramar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "hitos",
+                "{{hitoId}}",
+                "reprogramar"
+              ]
+            },
+            "description": "Requiere permiso `seguimiento.registrar`. Soporta control de concurrencia optimista mediante cabecera `If-Match`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fechaNueva\": \"2026-12-30\",\n  \"motivo\": \"Ampliación de plazo aprobada por resolución jefatural\",\n  \"documentoSustento\": \"RD-045-2026-VIVIENDA-VMCS-PNSR\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Conciliar Contraste entre Fuentes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/contrastes/{{contrasteId}}/conciliar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "contrastes",
+                "{{contrasteId}}",
+                "conciliar"
+              ]
+            },
+            "description": "Requiere permiso `contraste.conciliar`. Registra la decisión sobre discrepancias SSP vs MEF/Invierte.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"ACEPTAR_PRIMARIA\",\n  \"comentario\": \"Validado con última valorización aprobada en obra.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Bandeja de Seguimiento Semanal",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/seguimiento",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "seguimiento"
+              ]
+            },
+            "description": "Requiere permiso `seguimiento.ver`. Lista proyectos y cumplimiento de reporte semanal a la fecha de corte."
+          },
+          "response": []
+        },
+        {
+          "name": "Registrar Seguimiento Semanal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/seguimiento",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "seguimiento"
+              ]
+            },
+            "description": "Requiere permiso `seguimiento.registrar`. Registra avance físico semanal, detalle, hitos completados y revisión de riesgos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fis\": 64.5,\n  \"det\": \"Se completó el tendido de línea de conducción tramo 2 y pruebas hidráulicas.\",\n  \"completedHitoIds\": [],\n  \"reviewedRisks\": true,\n  \"archivoEvidenciaId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Confirmar Revisión Semanal de Riesgos",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/riesgos/revision-semanal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "riesgos",
+                "revision-semanal"
+              ]
+            },
+            "description": "Requiere permiso `riesgos.revisar_semanal`. Marca como revisada la matriz de riesgos del proyecto para la semana vigente."
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Proyecciones Mensuales",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/proyeccion-mensual",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "proyeccion-mensual"
+              ]
+            },
+            "description": "Requiere permiso `seguimiento.ver`."
+          },
+          "response": []
+        },
+        {
+          "name": "Registrar Proyección Mensual",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/proyeccion-mensual",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "proyeccion-mensual"
+              ]
+            },
+            "description": "Requiere permiso `proyeccion_mensual.registrar`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ym\": \"2026-12\",\n  \"fis\": 70.0,\n  \"dev\": 1250000.0,\n  \"semanas\": [\n    {\n      \"fecha\": \"2026-12-04\",\n      \"fis\": 65.5,\n      \"hito\": \"Culminación de reservorio\"\n    },\n    {\n      \"fecha\": \"2026-12-18\",\n      \"fis\": 70.0,\n      \"hito\": \"Pruebas de puesta en marcha\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Cartas Fianza de Proyecto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/cartas-fianza",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "cartas-fianza"
+              ]
+            },
+            "description": "Requiere permiso `proyectos.ver`."
+          },
+          "response": []
+        },
+        {
+          "name": "Actualizar Fechas de Cartas Fianza",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/cartas-fianza",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "cartas-fianza"
+              ]
+            },
+            "description": "Requiere permiso `cartas_fianza.editar`. Diccionario `{ idCartaFianza: 'YYYY-MM-DD' }`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"1\": \"2027-06-30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Valorizaciones de Proyecto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/proyectos/{{cui}}/valorizaciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "proyectos",
+                "{{cui}}",
+                "valorizaciones"
+              ]
+            },
+            "description": "Requiere permiso `proyectos.ver`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04. Riesgos, Compromisos y Priorizados",
+      "description": "Gestión completa del ciclo de vida de riesgos (OECE 5x5), compromisos/contingencias y proyectos priorizados.",
+      "item": [
+        {
+          "name": "Listar Riesgos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/riesgos?est=act",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "riesgos"
+              ],
+              "query": [
+                {
+                  "key": "est",
+                  "value": "act",
+                  "description": "Estado (`act`, `todos`, `cerrado`, etc.)"
+                },
+                {
+                  "key": "uo",
+                  "value": "UTP",
+                  "description": "Unidad orgánica",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Texto de búsqueda",
+                  "disabled": true
+                },
+                {
+                  "key": "niv",
+                  "value": "ALTA",
+                  "description": "Nivel de riesgo",
+                  "disabled": true
+                },
+                {
+                  "key": "p",
+                  "value": "P4",
+                  "description": "Código probabilidad (P1..P5)",
+                  "disabled": true
+                },
+                {
+                  "key": "i",
+                  "value": "I4",
+                  "description": "Código impacto (I1..I5)",
+                  "disabled": true
+                },
+                {
+                  "key": "cat",
+                  "value": "",
+                  "description": "Categoría de riesgo",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Requiere permiso `riesgos.ver`. Soporta filtros por unidad, búsqueda, nivel, estado, probabilidad, impacto y categoría."
+          },
+          "response": []
+        },
+        {
+          "name": "Crear Riesgo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/riesgos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "riesgos"
+              ]
+            },
+            "description": "Requiere permiso `riesgos.crear_editar` o `riesgos.notificar_upp`. Guarda `riesgoId` y `riesgoVersion` en el entorno.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cui\": \"{{cui}}\",\n  \"hitoId\": null,\n  \"comp\": \"Obra\",\n  \"cats\": [\n    \"TÉCNICO\"\n  ],\n  \"origen\": \"UNIDAD\",\n  \"mitigable\": true,\n  \"causa\": \"Lluvias intensas en zona altoandina\",\n  \"evento\": \"Retraso en excavación de zanjas de red de distribución\",\n  \"consec\": \"Desfase de 20 días en cronograma de obra\",\n  \"p\": \"P4\",\n  \"i\": \"I4\",\n  \"estado\": \"ACTIVO\",\n  \"estrategia\": \"MITIGAR\",\n  \"resp\": \"Residente de Obra\",\n  \"flim\": \"2026-12-28\",\n  \"acc\": [\n    {\n      \"id\": null,\n      \"t\": \"Habilitar drenajes temporales y doble frente de trabajo\",\n      \"r\": \"Contratista\",\n      \"f\": \"2026-12-20\",\n      \"av\": 25,\n      \"est\": \"EN_CURSO\",\n      \"archivoEvidenciaId\": null\n    }\n  ],\n  \"version\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json.resumen && json.resumen.id) {",
+                  "        pm.environment.set('riesgoId', String(json.resumen.id));",
+                  "        pm.environment.set('riesgoVersion', String(json.resumen.version || 1));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener Detalle de Riesgo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/riesgos/{{riesgoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "riesgos",
+                "{{riesgoId}}"
+              ]
+            },
+            "description": "Requiere permiso `riesgos.ver`."
+          },
+          "response": []
+        },
+        {
+          "name": "Actualizar Riesgo",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "If-Match",
+                "value": "\"{{riesgoVersion}}\"",
+                "description": "Versión actual del riesgo",
+                "disabled": true
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/riesgos/{{riesgoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "riesgos",
+                "{{riesgoId}}"
+              ]
+            },
+            "description": "Requiere permiso `riesgos.crear_editar`. Usa `If-Match` con `{{riesgoVersion}}` para concurrencia optimista.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cui\": \"{{cui}}\",\n  \"hitoId\": null,\n  \"comp\": \"Obra\",\n  \"cats\": [\n    \"TÉCNICO\"\n  ],\n  \"origen\": \"UNIDAD\",\n  \"mitigable\": true,\n  \"causa\": \"Lluvias intensas en zona altoandina\",\n  \"evento\": \"Retraso en excavación de zanjas de red de distribución\",\n  \"consec\": \"Desfase controlado a 10 días\",\n  \"p\": \"P3\",\n  \"i\": \"I3\",\n  \"estado\": \"ACTIVO\",\n  \"estrategia\": \"MITIGAR\",\n  \"resp\": \"Residente de Obra\",\n  \"flim\": \"2026-12-28\",\n  \"acc\": [],\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json.resumen && json.resumen.id) {",
+                  "        pm.environment.set('riesgoId', String(json.resumen.id));",
+                  "        pm.environment.set('riesgoVersion', String(json.resumen.version || 1));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aceptar Riesgo Notificado",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/riesgos/{{riesgoId}}/aceptar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "riesgos",
+                "{{riesgoId}}",
+                "aceptar"
+              ]
+            },
+            "description": "Requiere permiso `riesgos.aceptar_rechazar`."
+          },
+          "response": []
+        },
+        {
+          "name": "Rechazar Riesgo Notificado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/riesgos/{{riesgoId}}/rechazar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "riesgos",
+                "{{riesgoId}}",
+                "rechazar"
+              ]
+            },
+            "description": "Requiere permiso `riesgos.aceptar_rechazar`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"Riesgo duplicado con registro previo vigente.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Validar Riesgo (Coordinador)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/riesgos/{{riesgoId}}/validar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "riesgos",
+                "{{riesgoId}}",
+                "validar"
+              ]
+            },
+            "description": "Requiere permiso `riesgos.validar`."
+          },
+          "response": []
+        },
+        {
+          "name": "Observar Riesgo (Coordinador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/riesgos/{{riesgoId}}/observar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "riesgos",
+                "{{riesgoId}}",
+                "observar"
+              ]
+            },
+            "description": "Requiere permiso `riesgos.validar`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"observacion\": \"Precisar responsable y fecha límite del plan de acción.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Compromisos y Contingencias",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/compromisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "compromisos"
+              ]
+            },
+            "description": "Requiere permiso `compromisos.ver`. Devuelve contadores y listado con campo `tipo` (`Compromiso` | `Contingencia`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Crear Compromiso / Contingencia",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/compromisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "compromisos"
+              ]
+            },
+            "description": "Requiere permiso `compromisos.crear`. Guarda `compromisoId` y `compromisoVersion` en el entorno.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cui\": \"{{cui}}\",\n  \"prob\": \"Pendiente liberación de terreno para PTAR\",\n  \"dec\": \"Suscribir acta de libre disponibilidad con la municipalidad distrital\",\n  \"resp\": \"Especialista Social UTP\",\n  \"f\": \"2026-12-22\",\n  \"est\": \"PENDIENTE\",\n  \"archivoEvidenciaId\": null,\n  \"version\": null,\n  \"tipo\": \"Compromiso\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json.id) {",
+                  "        pm.environment.set('compromisoId', String(json.id));",
+                  "        pm.environment.set('compromisoVersion', String(json.version || 1));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Actualizar Compromiso / Contingencia",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "If-Match",
+                "value": "\"{{compromisoVersion}}\"",
+                "description": "Versión actual del compromiso",
+                "disabled": true
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/compromisos/{{compromisoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "compromisos",
+                "{{compromisoId}}"
+              ]
+            },
+            "description": "Requiere permiso `compromisos.editar`. Soporta `If-Match`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cui\": \"{{cui}}\",\n  \"prob\": \"Pendiente liberación de terreno para PTAR\",\n  \"dec\": \"Acta suscrita y remitida a supervisión\",\n  \"resp\": \"Especialista Social UTP\",\n  \"f\": \"2026-12-22\",\n  \"est\": \"EN_CURSO\",\n  \"archivoEvidenciaId\": null,\n  \"version\": 1,\n  \"tipo\": \"Compromiso\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json.id) {",
+                  "        pm.environment.set('compromisoId', String(json.id));",
+                  "        pm.environment.set('compromisoVersion', String(json.version || 1));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener Estado de Proyectos Priorizados",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/priorizados",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "priorizados"
+              ]
+            },
+            "description": "Requiere permiso `priorizados.ver`. Devuelve priorizados activos, historial y proyectos no priorizados."
+          },
+          "response": []
+        },
+        {
+          "name": "Aplicar Cambio de Priorización",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/priorizados",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "priorizados"
+              ]
+            },
+            "description": "Requiere permiso `priorizados.gestionar`. Modos soportados: `PRIORIZAR`, `EDITAR`, `RETIRAR`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"modo\": \"PRIORIZAR\",\n  \"cui\": \"{{cui}}\",\n  \"tipo\": \"PRIORIZADO\",\n  \"meta\": \"Culminación física y recepción de obra al Q4 2026\",\n  \"fm\": \"2026-12-30\",\n  \"sust\": \"Acuerdo de Alta Dirección / Seguimiento prioritario PNSR\",\n  \"mot\": \"Priorización institucional\",\n  \"archivoSustentoId\": null,\n  \"version\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05. Alertas, Reportes y Archivos",
+      "description": "Motor de alertas, generación y verificación de Ayuda Memoria / reportes oficiales (JSON, PDF, DOCX, XLSX), bitácora y carga/descarga de evidencias.",
+      "item": [
+        {
+          "name": "Listar Alertas Activas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/alertas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "alertas"
+              ],
+              "query": [
+                {
+                  "key": "sev",
+                  "value": "CRITICA",
+                  "description": "Severidad de alerta",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Requiere permiso `alertas.ver`. Filtro opcional por severidad (`CRITICA`, `ALTA`, `MEDIA`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Generar Ayuda Memoria (JSON / PDF / DOCX)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reportes/ayuda-memoria/{{cui}}?tipo=ej&formato=json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reportes",
+                "ayuda-memoria",
+                "{{cui}}"
+              ],
+              "query": [
+                {
+                  "key": "tipo",
+                  "value": "ej",
+                  "description": "Tipo de ayuda memoria (`ej` ejecutiva, `det` detallada)"
+                },
+                {
+                  "key": "formato",
+                  "value": "json",
+                  "description": "Formato de salida (`json`, `pdf`, `docx`)"
+                }
+              ]
+            },
+            "description": "Requiere permiso `reportes.exportar_oficial`. En formatos binarios devuelve headers `X-Verification-Code` y `X-Content-Sha256`."
+          },
+          "response": []
+        },
+        {
+          "name": "Exportar Reporte Tabular (XLSX / CSV)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reportes/exportar/{{reporteTipo}}?formato=xlsx",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reportes",
+                "exportar",
+                "{{reporteTipo}}"
+              ],
+              "query": [
+                {
+                  "key": "formato",
+                  "value": "xlsx",
+                  "description": "Formato (`xlsx`, `csv`)"
+                }
+              ]
+            },
+            "description": "Requiere permiso `reportes.exportar_oficial`. Tipos comunes: `cartera`, `riesgos`, `compromisos`, `priorizados`, `seguimiento`."
+          },
+          "response": []
+        },
+        {
+          "name": "Verificar Código de Documento Oficial",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reportes/verificar/{{codigoVerificacion}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reportes",
+                "verificar",
+                "{{codigoVerificacion}}"
+              ]
+            },
+            "description": "Requiere permiso `reportes.verificar`. Valida autenticidad y hash SHA-256 de un reporte oficial emitido."
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar Bitácora de Reportes Exportados",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reportes/bitacora?page=1&pageSize=25",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reportes",
+                "bitacora"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Página"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "25",
+                  "description": "Tamaño de página"
+                }
+              ]
+            },
+            "description": "Requiere permiso `reportes.ver`."
+          },
+          "response": []
+        },
+        {
+          "name": "Subir Archivo de Evidencia",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/archivos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "archivos"
+              ]
+            },
+            "description": "Requiere permiso `archivos.subir`. Límite 25 MB, valida magic bytes y MIME permitidos. Guarda `archivoId` en el entorno.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Archivo adjunto (PDF, PNG, JPG, DOCX, XLSX)"
+                },
+                {
+                  "key": "entidadTipo",
+                  "value": "SEGUIMIENTO",
+                  "type": "text",
+                  "description": "Tipo entidad (`SEGUIMIENTO`, `RIESGO`, `COMPROMISO`, `PRIORIZADO`)"
+                },
+                {
+                  "key": "entidadId",
+                  "value": "1",
+                  "type": "text",
+                  "description": "ID numérico de la entidad"
+                },
+                {
+                  "key": "tipoEvidencia",
+                  "value": "INFORME",
+                  "type": "text",
+                  "description": "Código en catálogo de tipos de evidencia (`INFORME`, `ACTA`, `OTRO`)"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    if (json.id) pm.environment.set('archivoId', String(json.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Descargar Archivo de Evidencia",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/archivos/{{archivoId}}/descargar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "archivos",
+                "{{archivoId}}",
+                "descargar"
+              ]
+            },
+            "description": "Requiere permiso `archivos.descargar`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06. Sincronización, Auditoría y Administración",
+      "description": "Ejecución y monitoreo de lotes ETL (SSP/MEF), bitácora de auditoría y gestión RBAC de usuarios, roles y permisos.",
+      "item": [
+        {
+          "name": "Listar Lotes de Sincronización",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sincronizacion/lotes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sincronizacion",
+                "lotes"
+              ]
+            },
+            "description": "Requiere permiso `sincronizacion.ver`."
+          },
+          "response": []
+        },
+        {
+          "name": "Ejecutar Sincronización de Fuente (SSP / MEF)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sincronizacion/{{fuenteCodigo}}/ejecutar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sincronizacion",
+                "{{fuenteCodigo}}",
+                "ejecutar"
+              ]
+            },
+            "description": "Requiere permiso `sincronizacion.ejecutar`. `fuenteCodigo` puede ser `SSP`, `MEF`, `INVIERTE`, etc. `csvFile` es opcional para cargas manuales.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "csvFile",
+                  "type": "file",
+                  "src": [],
+                  "description": "Archivo CSV opcional (para carga manual)",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar Eventos de Auditoría",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auditoria/eventos?page=1&pageSize=25",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auditoria",
+                "eventos"
+              ],
+              "query": [
+                {
+                  "key": "entidad",
+                  "value": "",
+                  "description": "Nombre de entidad",
+                  "disabled": true
+                },
+                {
+                  "key": "usuarioId",
+                  "value": "",
+                  "description": "ID de usuario",
+                  "disabled": true
+                },
+                {
+                  "key": "desde",
+                  "value": "",
+                  "description": "Fecha ISO inicio",
+                  "disabled": true
+                },
+                {
+                  "key": "hasta",
+                  "value": "",
+                  "description": "Fecha ISO fin",
+                  "disabled": true
+                },
+                {
+                  "key": "correlacionId",
+                  "value": "",
+                  "description": "GUID X-Correlation-Id",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Página"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "25",
+                  "description": "Tamaño de página"
+                }
+              ]
+            },
+            "description": "Requiere permiso `admin.auditoria.ver` (también accesible vía alias `/api/v1/admin/auditoria`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar Auditoría (Alias Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/auditoria?page=1&pageSize=25",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "auditoria"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Página"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "25",
+                  "description": "Tamaño de página"
+                }
+              ]
+            },
+            "description": "Alias de `/api/v1/auditoria/eventos`. Requiere permiso `admin.auditoria.ver`."
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Usuarios (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "usuarios"
+              ]
+            },
+            "description": "Requiere permiso `admin.usuarios.ver`."
+          },
+          "response": []
+        },
+        {
+          "name": "Crear Usuario (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "usuarios"
+              ]
+            },
+            "description": "Requiere permiso `admin.usuarios.gestionar`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": null,\n  \"correo\": \"nuevo.especialista@vivienda.gob.pe\",\n  \"nombreCompleto\": \"Especialista Demo PNSR\",\n  \"cargo\": \"Especialista en Seguimiento\",\n  \"unidadCodigo\": \"UTP\",\n  \"subunidad\": \"Área de Obras\",\n  \"esValidador\": false,\n  \"claveInicial\": \"Pnsr#2026Ok!\",\n  \"roles\": [\n    \"REGISTRADOR\"\n  ],\n  \"alcanceUnidades\": [\n    {\n      \"unidadCodigo\": \"UTP\",\n      \"alcance\": \"UNIDAD\",\n      \"puedeValidar\": false\n    }\n  ],\n  \"activo\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Actualizar Usuario (Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/usuarios/{{adminUsuarioId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "usuarios",
+                "{{adminUsuarioId}}"
+              ]
+            },
+            "description": "Requiere permiso `admin.usuarios.gestionar`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": 1,\n  \"correo\": \"atorres@vivienda.gob.pe\",\n  \"nombreCompleto\": \"Ana Torres\",\n  \"cargo\": \"Especialista UTP\",\n  \"unidadCodigo\": \"UTP\",\n  \"subunidad\": null,\n  \"esValidador\": false,\n  \"claveInicial\": null,\n  \"roles\": [\n    \"REGISTRADOR\"\n  ],\n  \"alcanceUnidades\": [\n    {\n      \"unidadCodigo\": \"UTP\",\n      \"alcance\": \"UNIDAD\",\n      \"puedeValidar\": false\n    }\n  ],\n  \"activo\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Activar / Desactivar Usuario (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/usuarios/{{adminUsuarioId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "usuarios",
+                "{{adminUsuarioId}}",
+                "estado"
+              ]
+            },
+            "description": "Requiere permiso `admin.usuarios.gestionar`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"activo\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Roles (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "roles"
+              ]
+            },
+            "description": "Requiere permiso `admin.usuarios_roles`."
+          },
+          "response": []
+        },
+        {
+          "name": "Crear Rol (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "roles"
+              ]
+            },
+            "description": "Requiere permiso `admin.usuarios_roles`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": null,\n  \"codigo\": \"CONSULTOR_EXTERNO\",\n  \"codigoFront\": \"lec\",\n  \"nombre\": \"Consultor Externo\",\n  \"descripcion\": \"Acceso de solo lectura a dashboard y cartera\",\n  \"alcanceDefecto\": \"NACIONAL\",\n  \"politicaContrasenaCodigo\": \"ESTANDAR\",\n  \"permisos\": [\n    \"dashboard.ver\",\n    \"proyectos.ver\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Actualizar Rol (Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/roles/{{rolId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "roles",
+                "{{rolId}}"
+              ]
+            },
+            "description": "Requiere permiso `admin.usuarios_roles`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": 1,\n  \"codigo\": \"CONSULTOR_EXTERNO\",\n  \"codigoFront\": \"lec\",\n  \"nombre\": \"Consultor Externo\",\n  \"descripcion\": \"Acceso de solo lectura actualizado\",\n  \"alcanceDefecto\": \"NACIONAL\",\n  \"politicaContrasenaCodigo\": \"ESTANDAR\",\n  \"permisos\": [\n    \"dashboard.ver\",\n    \"proyectos.ver\",\n    \"alertas.ver\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Listar Permisos Atómicos (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/permisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "permisos"
+              ]
+            },
+            "description": "Requiere permiso `admin.usuarios_roles`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07. Visor Geográfico — PNSR Monitoreo (Público)",
+      "description": "API espejo enriquecida de SSP-MVCS sin paginación para el Mapa Nacional (`[AllowAnonymous]`). Soporta caché L1/L2, `ETag`/`304` y filtros geográficos/riesgo.",
+      "item": [
+        {
+          "name": "Monitoreo Nacional Completo (Cartera Activa)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "If-None-Match",
+                "value": "W/\"etag-aqui\"",
+                "description": "Enviar ETag previo para recibir 304 Not Modified",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pnsr/monitoreo?tipo=1&soloActivos=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pnsr",
+                "monitoreo"
+              ],
+              "query": [
+                {
+                  "key": "tipo",
+                  "value": "1",
+                  "description": "Sección SSP (1..10). 1 = Datos Generales y Ubicación"
+                },
+                {
+                  "key": "soloActivos",
+                  "value": "true",
+                  "description": "true = cartera activa (default); false = histórico completo"
+                },
+                {
+                  "key": "ubigeo",
+                  "value": "08",
+                  "description": "Prefijo UBIGEO INEI (2/4/6/10 dígitos)",
+                  "disabled": true
+                },
+                {
+                  "key": "departamento",
+                  "value": "CUSCO",
+                  "description": "Filtro por departamento (depa)",
+                  "disabled": true
+                },
+                {
+                  "key": "provincia",
+                  "value": "",
+                  "description": "Filtro por provincia (prov)",
+                  "disabled": true
+                },
+                {
+                  "key": "distrito",
+                  "value": "",
+                  "description": "Filtro por distrito (dist)",
+                  "disabled": true
+                },
+                {
+                  "key": "nivelRiesgo",
+                  "value": "ALTOS",
+                  "description": "CRÍTICO | ALTA | MODERADA | BAJA | SIN_RIESGO | ALTOS",
+                  "disabled": true
+                },
+                {
+                  "key": "tipoCompromiso",
+                  "value": "Compromiso",
+                  "description": "Compromiso | Contingencia",
+                  "disabled": true
+                },
+                {
+                  "key": "soloPriorizados",
+                  "value": "true",
+                  "description": "Solo proyectos priorizados",
+                  "disabled": true
+                },
+                {
+                  "key": "soloConRiesgos",
+                  "value": "true",
+                  "description": "Solo proyectos con riesgos activos",
+                  "disabled": true
+                },
+                {
+                  "key": "soloConCompromisosPendientes",
+                  "value": "true",
+                  "description": "Solo con compromisos pendientes/en curso/vencidos",
+                  "disabled": true
+                },
+                {
+                  "key": "incluirDetalle",
+                  "value": "false",
+                  "description": "true incluye riesgo.items[] y compromisos.items[]",
+                  "disabled": true
+                },
+                {
+                  "key": "bypassCache",
+                  "value": "false",
+                  "description": "true omite caché L1/L2 y consulta SSP en vivo",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Devuelve todos los proyectos activos del país enriquecidos con `ubigeoProyecto`, `riesgo`, `priorizado`, `compromisos` y `obrasParalizadas`. Headers de respuesta: `ETag`, `X-Data-Source`, `X-Ssp-Updated-At`, `X-Total-Count`, `Server-Timing`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Monitoreo por Proyecto Puntual (Detalle Pin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pnsr/monitoreo?tipo=1&idProyecto={{sspIdProyecto}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pnsr",
+                "monitoreo"
+              ],
+              "query": [
+                {
+                  "key": "tipo",
+                  "value": "1",
+                  "description": "Sección SSP (1..10)"
+                },
+                {
+                  "key": "idProyecto",
+                  "value": "{{sspIdProyecto}}",
+                  "description": "ID interno del proyecto en SSP"
+                }
+              ]
+            },
+            "description": "Consulta un proyecto puntual por `idProyecto` (SSP). `incluirDetalle` es `true` por defecto.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "08. Integración Directa SSP-MVCS",
+      "description": "Endpoints técnicos de consulta directa y sincronización por sección (1..10) contra la API oficial SSP-MVCS.",
+      "item": [
+        {
+          "name": "Consultar Proyecto SSP por Sección (1..10)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/integraciones/ssp/proyecto/{{sspIdProyecto}}/seccion/{{sspSeccionTipo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "integraciones",
+                "ssp",
+                "proyecto",
+                "{{sspIdProyecto}}",
+                "seccion",
+                "{{sspSeccionTipo}}"
+              ]
+            },
+            "description": "Requiere permiso `proyectos.ver`. `tipo`: 1=Datos Generales, 2=Financiamiento, 3=Contratos, 4=Avances, 5=Liquidación, 6=Adelantos, 7=Cartas Fianza, 8=Valorizaciones, 9=Ampliaciones, 10=Metas."
+          },
+          "response": []
+        },
+        {
+          "name": "Sincronizar Sección SSP (1..10)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/integraciones/ssp/sincronizar/{{sspSeccionTipo}}?pageSize=200",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "integraciones",
+                "ssp",
+                "sincronizar",
+                "{{sspSeccionTipo}}"
+              ],
+              "query": [
+                {
+                  "key": "pageSize",
+                  "value": "200",
+                  "description": "Cantidad de proyectos por página SSP"
+                }
+              ]
+            },
+            "description": "Requiere permiso `sincronizacion.ejecutar`. Sincroniza una sección completa desde SSP-MVCS."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
