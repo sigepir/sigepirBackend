@@ -148,6 +148,9 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 });
+// CORS debe ir ANTES de GlobalExceptionMiddleware, RateLimiter y HttpsRedirection
+// para que incluso las respuestas 401/403/429/500 incluyan Access-Control-Allow-Origin.
+app.UseCors("FrontendCorsPolicy");
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<RequestAuditLoggingMiddleware>();
@@ -183,12 +186,11 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("QAS"))
     });
 }
 
-if (!app.Environment.IsDevelopment())
+if (app.Environment.IsProduction())
 {
     app.UseHsts();
     app.UseHttpsRedirection();
 }
-app.UseCors("FrontendCorsPolicy");
 app.UseResponseCompression();
 app.UseRateLimiter();
 app.UseAuthentication();

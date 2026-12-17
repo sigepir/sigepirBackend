@@ -37,8 +37,14 @@ public sealed class PlanAccionUpsertDtoValidator : AbstractValidator<PlanAccionU
 
     public PlanAccionUpsertDtoValidator()
     {
-        RuleFor(x => x.T).NotEmpty().MinimumLength(3).MaximumLength(1000);
-        RuleFor(x => x.R).NotEmpty().MinimumLength(2).MaximumLength(150);
+        RuleFor(x => x.T)
+            .NotEmpty().WithMessage("La actividad de la acción es obligatoria.")
+            .MinimumLength(3).WithMessage("La actividad de la acción debe tener al menos 3 caracteres.")
+            .MaximumLength(1000);
+        RuleFor(x => x.R)
+            .NotEmpty().WithMessage("El responsable de la acción es obligatorio.")
+            .MinimumLength(2).WithMessage("El responsable de la acción debe tener al menos 2 caracteres.")
+            .MaximumLength(150);
         RuleFor(x => x.Av).InclusiveBetween((short)0, (short)100);
         RuleFor(x => x.Est).Must(e => ValidEstados.Contains(e)).WithMessage("Estado de acción no válido.");
     }

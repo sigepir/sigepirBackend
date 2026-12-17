@@ -183,12 +183,15 @@ public sealed class GlobalExceptionMiddleware(
                 logger.LogError(hex, "Error de comunicación con servicio externo en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
                 statusCode = StatusCodes.Status502BadGateway;
                 errorCode = "SERVICIO_EXTERNO_NO_DISPONIBLE";
+                var hostEnv = context.RequestServices.GetService<IHostEnvironment>();
                 problem = new ProblemDetails
                 {
                     Type = "https://sigepir.pnsr.gob.pe/errors/bad-gateway",
                     Title = "Error en servicio externo",
                     Status = statusCode,
-                    Detail = "No se pudo completar la comunicación con el servicio externo solicitado.",
+                    Detail = hostEnv is not null && (hostEnv.IsDevelopment() || hostEnv.IsEnvironment("QAS"))
+                        ? $"No se pudo completar la comunicación con el servicio externo: {hex.Message}"
+                        : "No se pudo completar la comunicación con el servicio externo solicitado.",
                     Instance = context.Request.Path
                 };
                 break;
