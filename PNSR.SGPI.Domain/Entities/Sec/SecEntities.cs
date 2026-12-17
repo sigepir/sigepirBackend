@@ -27,6 +27,7 @@ public sealed class Usuario : SoftDeletableEntity
     public long UnidadOrganicaId { get; set; }
     public string? Subunidad { get; set; }
     public bool EsValidador { get; set; }
+    public bool EsCoordinador { get; set; }
     public bool OcultoSelector { get; set; }
     public string PreferenciaNav { get; set; } = "fijo";
     public string? HashContrasena { get; set; }

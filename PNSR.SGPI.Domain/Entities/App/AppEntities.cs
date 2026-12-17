@@ -34,6 +34,8 @@ public sealed class ProyectoGestion : SoftDeletableEntity
     public string CulminaAnioVigente { get; set; } = "Duda";
     public bool EsMultianualSiguiente { get; set; }
     public long? UsuarioIdResponsable { get; set; }
+    public long? UsuarioIdValidador { get; set; }
+    public string? SubunidadCodigo { get; set; }
     public long FuenteIdPrimaria { get; set; }
     public bool EsSaldoObra { get; set; }
     public bool EsCarteraPriorizadaMvcs { get; set; }
@@ -41,6 +43,7 @@ public sealed class ProyectoGestion : SoftDeletableEntity
     public Ext.CacheSspProyecto? CacheSsp { get; set; }
     public Sec.UnidadOrganica? UnidadOrganica { get; set; }
     public Sec.Usuario? UsuarioResponsable { get; set; }
+    public Sec.Usuario? UsuarioValidador { get; set; }
     public Ext.Fuente? FuentePrimaria { get; set; }
     public Priorizacion? Priorizacion { get; set; }
     public ICollection<Hito> Hitos { get; set; } = new List<Hito>();
@@ -161,10 +164,15 @@ public sealed class SeguimientoSemanal : SoftDeletableEntity
     public bool RevisoRiesgos { get; set; }
     public long? ArchivoId { get; set; }
     public long UsuarioId { get; set; }
+    public string? EstadoValidacion { get; set; }
+    public long? UsuarioIdValidador { get; set; }
+    public DateTimeOffset? FechaValidacion { get; set; }
+    public string? ObservacionValidacion { get; set; }
 
     public ProyectoGestion? ProyectoGestion { get; set; }
     public Archivo? Archivo { get; set; }
     public Sec.Usuario? Usuario { get; set; }
+    public Sec.Usuario? UsuarioValidador { get; set; }
     public ICollection<SeguimientoHito> SeguimientoHitos { get; set; } = new List<SeguimientoHito>();
 }
 
@@ -582,4 +590,40 @@ public sealed class Valorizacion : SoftDeletableEntity
     public DateOnly? FechaPago { get; set; }
 
     public ProyectoGestion? ProyectoGestion { get; set; }
+}
+
+public sealed class DestrabeFicha : SoftDeletableEntity
+{
+    public long DestrabeFichaId { get; set; }
+    public long ProyectoGestionId { get; set; }
+    public string Cui { get; set; } = string.Empty;
+    public string EstadoObra { get; set; } = "Paralizada";
+    public string? SubEstado { get; set; }
+    public string? Motivo { get; set; }
+    public string? HitoActual { get; set; }
+    public string? FechaParalizacion { get; set; }
+    public string? FechaEstimadaDestrabe { get; set; }
+    public string? EstadoSituacional { get; set; }
+    public string? AccionesDestrabe { get; set; }
+    public string? AccionesReactivacion { get; set; }
+    public string? Responsable { get; set; }
+    public decimal? PresupuestoNecesario2027 { get; set; }
+    public decimal? Apm2027 { get; set; }
+    public string? ProcesoSeleccionJson { get; set; }
+    public string? MotivoInclusionRetiro { get; set; }
+    public DateOnly FechaActualizacion { get; set; }
+
+    public ProyectoGestion? ProyectoGestion { get; set; }
+}
+
+public sealed class DestrabeCarga : AuditableEntity
+{
+    public long DestrabeCargaId { get; set; }
+    public string ArchivoNombre { get; set; } = string.Empty;
+    public string HojaNombre { get; set; } = string.Empty;
+    public string UsuarioNombre { get; set; } = string.Empty;
+    public int TotalFilas { get; set; }
+    public int FilasAplicadas { get; set; }
+    public int FilasOmitidas { get; set; }
+    public DateTimeOffset FechaCarga { get; set; }
 }
