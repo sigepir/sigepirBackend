@@ -81,10 +81,13 @@ packages/
 # La carpeta real está en %APPDATA%/Microsoft/UserSecrets, pero por precaución:
 secrets.json
 
-# Archivos de configuración con credenciales locales
+# Archivos de configuración con credenciales locales / por ambiente
 appsettings.*.local.json
+appsettings.QAS.json
+appsettings.Staging.json
 appsettings.Production.json
-*.secrets.json
+*.sa.json
+App_Data/
 
 # Variables de entorno locales
 .env

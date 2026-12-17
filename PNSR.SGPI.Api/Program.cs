@@ -19,16 +19,6 @@ using PNSR.SGPI.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 0. Archivo externo opcional de secretos (ideal para IIS en QAS/PROD fuera de la carpeta de publicación)
-// Las variables de entorno del sistema / IIS se re-aplican encima para mantener la máxima prioridad.
-var externalSecretsFile = builder.Configuration["SIGEPIR_SECRETS_FILE"]
-    ?? Environment.GetEnvironmentVariable("SIGEPIR_SECRETS_FILE");
-if (!string.IsNullOrWhiteSpace(externalSecretsFile) && File.Exists(externalSecretsFile))
-{
-    builder.Configuration.AddJsonFile(externalSecretsFile, optional: true, reloadOnChange: true);
-    builder.Configuration.AddEnvironmentVariables();
-}
-
 // 1. Servicios Web API, ProblemDetails (RFC 9457), HealthChecks y Contexto de Usuario
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, HttpCurrentUserService>();
@@ -95,8 +85,13 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // 3. CORS para el frontend Angular 22 (configurable por ambiente vía Cors:AllowedOrigins)
-var allowedCorsOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? ["http://localhost:4200"];
+var rawCorsOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:4200", "http://192.168.74.12"];
+var allowedCorsOrigins = rawCorsOrigins
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Select(o => Uri.TryCreate(o.Trim(), UriKind.Absolute, out var u) ? $"{u.Scheme}://{u.Authority}" : o.Trim().TrimEnd('/'))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendCorsPolicy", policy =>
@@ -161,6 +156,20 @@ app.UseMiddleware<GlobalExceptionMiddleware>();
 if (app.Environment.IsDevelopment())
 {
     await DevDatabaseBootstrap.SeedDevelopmentDataAsync(app.Services);
+}
+else
+{
+    var startupLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SigepirStartup");
+    var sqlConn = app.Configuration.GetConnectionString("SqlServerConnection") ?? string.Empty;
+    var jwtSecret = app.Configuration["JwtSettings:SecretKey"] ?? string.Empty;
+    if (sqlConn.Contains("CAMBIAR_EN_", StringComparison.OrdinalIgnoreCase))
+        startupLogger.LogCritical("SEGURIDAD/CONFIG: ConnectionStrings:SqlServerConnection aún contiene un valor de plantilla en ambiente {Env}. Configure appsettings.{Env}.json o variables de entorno IIS.", app.Environment.EnvironmentName, app.Environment.EnvironmentName);
+    if (jwtSecret.Contains("CAMBIAR_EN_", StringComparison.OrdinalIgnoreCase) || jwtSecret.Length < 32)
+        startupLogger.LogCritical("SEGURIDAD/CONFIG: JwtSettings:SecretKey no está configurado con una clave segura (>=32 caracteres) en ambiente {Env}.", app.Environment.EnvironmentName);
+}
+
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("QAS"))
+{
     app.UseSwagger();
     app.UseSwaggerUI(options =>
     {
