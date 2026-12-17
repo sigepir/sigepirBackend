@@ -84,6 +84,7 @@ secrets.json
 # Archivos de configuración con credenciales locales
 appsettings.*.local.json
 appsettings.Production.json
+*.secrets.json
 
 # Variables de entorno locales
 .env

@@ -24,6 +24,14 @@ public sealed class AlertasReportesArchivosAdminController(
     public async Task<ActionResult<AlertasResumenResponse>> GetAlertas([FromQuery] string? sev, CancellationToken ct)
         => Ok(await alertaService.GetAlertasAsync(sev, ct));
 
+    [HttpPost("alertas/recalcular")]
+    [Authorize(Policy = PermissionCodes.SincronizacionEjecutar)]
+    public async Task<ActionResult<object>> RecalcularAlertas(CancellationToken ct)
+    {
+        var evaluadas = await alertaService.RecalcularAlertasAsync(ct);
+        return Ok(new { alertasEvaluadas = evaluadas });
+    }
+
     [HttpGet("reportes/ayuda-memoria/{cui}")]
     [Authorize(Policy = PermissionCodes.ReportesExportarOficial)]
     public async Task<IActionResult> GetAyudaMemoria(
@@ -63,7 +71,7 @@ public sealed class AlertasReportesArchivosAdminController(
         {
             return NotFound(new ProblemDetails
             {
-                Type = "https://sscpi.pnsr.gob.pe/errors/not-found",
+                Type = "https://sigepir.pnsr.gob.pe/errors/not-found",
                 Title = "Documento no encontrado",
                 Status = StatusCodes.Status404NotFound,
                 Detail = $"No existe ningún documento oficial registrado con código '{codigo}'.",
@@ -107,7 +115,7 @@ public sealed class AlertasReportesArchivosAdminController(
         {
             return NotFound(new ProblemDetails
             {
-                Type = "https://sscpi.pnsr.gob.pe/errors/not-found",
+                Type = "https://sigepir.pnsr.gob.pe/errors/not-found",
                 Title = "Archivo no encontrado",
                 Status = StatusCodes.Status404NotFound,
                 Detail = $"No se encontró el archivo #{id}.",
@@ -125,12 +133,13 @@ public sealed class AlertasReportesArchivosAdminController(
 
     [HttpPost("sincronizacion/{fuenteCodigo}/ejecutar")]
     [Authorize(Policy = PermissionCodes.SincronizacionEjecutar)]
+    [RequestSizeLimit(104_857_600)]
     public async Task<ActionResult<LoteCargaDto>> EjecutarSync([FromRoute] string fuenteCodigo, IFormFile? csvFile, CancellationToken ct)
     {
         Stream? stream = csvFile?.OpenReadStream();
         try
         {
-            var lote = await sincronizacionService.EjecutarSyncAsync(fuenteCodigo, stream, ct);
+            var lote = await sincronizacionService.EjecutarSyncAsync(fuenteCodigo, stream, ct, csvFile?.FileName);
             if (lote.Estado == "FALLIDO")
                 return StatusCode(StatusCodes.Status502BadGateway, lote);
             return Accepted(lote);

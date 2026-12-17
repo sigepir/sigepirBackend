@@ -19,6 +19,16 @@ using PNSR.SGPI.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// 0. Archivo externo opcional de secretos (ideal para IIS en QAS/PROD fuera de la carpeta de publicación)
+// Las variables de entorno del sistema / IIS se re-aplican encima para mantener la máxima prioridad.
+var externalSecretsFile = builder.Configuration["SIGEPIR_SECRETS_FILE"]
+    ?? Environment.GetEnvironmentVariable("SIGEPIR_SECRETS_FILE");
+if (!string.IsNullOrWhiteSpace(externalSecretsFile) && File.Exists(externalSecretsFile))
+{
+    builder.Configuration.AddJsonFile(externalSecretsFile, optional: true, reloadOnChange: true);
+    builder.Configuration.AddEnvironmentVariables();
+}
+
 // 1. Servicios Web API, ProblemDetails (RFC 9457), HealthChecks y Contexto de Usuario
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, HttpCurrentUserService>();
@@ -48,7 +58,7 @@ builder.Services.AddRateLimiter(options =>
             ? c?.ToString() : context.HttpContext.TraceIdentifier;
         var problem = new ProblemDetails
         {
-            Type = "https://sscpi.pnsr.gob.pe/errors/rate-limit-exceeded",
+            Type = "https://sigepir.pnsr.gob.pe/errors/rate-limit-exceeded",
             Title = "Demasiadas solicitudes",
             Status = StatusCodes.Status429TooManyRequests,
             Detail = "Se superó el límite de solicitudes permitidas. Intente nuevamente en unos segundos.",
@@ -106,9 +116,9 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "PNSR SSCPI — API de Seguimiento de Proyectos de Inversión",
+        Title = "PNSR SIGEPIR — API de Seguimiento de Proyectos de Inversión y Riesgos",
         Version = "v1",
-        Description = "API REST (/api/v1) del Sistema de Seguimiento de Proyectos de Inversión del PNSR (MVCS — RD N.° 001-2023-VIVIENDA/OGEI)."
+        Description = "API REST (/api/v1) de SIGEPIR — Sistema Georreferenciado de Seguimiento de Proyectos de Inversión y Riesgos del PNSR (MVCS — RD N.° 001-2023-VIVIENDA/OGEI)."
     });
 
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -154,8 +164,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI(options =>
     {
-        options.SwaggerEndpoint("/swagger/v1/swagger.json", "PNSR SSCPI API v1");
-        options.DocumentTitle = "SSCPI — Documentación del API";
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "PNSR SIGEPIR API v1");
+        options.DocumentTitle = "SIGEPIR — Documentación del API";
         // Evita que Chrome se congele al renderizar payloads grandes (cartera nacional sin paginación)
         options.ConfigObject.AdditionalItems["syntaxHighlight"] = new Dictionary<string, object>
         {

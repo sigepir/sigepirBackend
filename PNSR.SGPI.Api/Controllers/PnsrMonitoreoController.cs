@@ -7,10 +7,10 @@ using PNSR.SGPI.Application.Interfaces;
 namespace PNSR.SGPI.Api.Controllers;
 
 /// <summary>
-/// API espejo de SSP-MVCS enriquecida para el Visor Geográfico Nacional (Mapa del Perú).
+/// API espejo de SSP-MVCS enriquecida por SIGEPIR para el Visor Geográfico Nacional (Mapa del Perú).
 /// Devuelve TODOS los proyectos activos del país sin paginación manteniendo la misma estructura JSON del SSP
 /// (`{ success, message, data, errors }`), añadiendo por proyecto los nodos de riesgo, priorizado,
-/// compromisos y obrasParalizadas (en desarrollo). Acceso público temporal sin JWT.
+/// compromisos y obrasParalizadas (fichas de destrabe + estado SSP). Acceso público temporal sin JWT.
 /// </summary>
 [ApiController]
 [Route("api/v1/pnsr")]
@@ -30,13 +30,13 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
     ///   2. `riesgo`: semáforo 5x5 (`nivelRiesgo`, `severidadSemaforo`, `colorHex`, `puntajeMaximo`, contadores por nivel, `alertasCriticas` e `items[]`).
     ///   3. `priorizado`: proyectos priorizados (`esPriorizado`, `meta`, `fechaMeta`, `sustento`, `fechaDesde`). Independiente de compromisos/contingencia.
     ///   4. `compromisos`: compromisos de la bandeja con su tipo (`esCompromiso`, `esContingencia`, `tipo`: `Compromiso` | `Contingencia`, `total`, `totalCompromiso`, `totalContingencia`, `pendientes`, `enCurso`, `cumplidos`, `vencidos` e `items[]`).
-    ///   5. `obrasParalizadas`: nodo reservado en desarrollo (`{ "enDesarrollo": true, "estadoModulo": "EN_DESARROLLO", "esParalizada": null, "detalle": null }`).
+    ///   5. `obrasParalizadas`: estado real de obras paralizadas y fichas de destrabe (`enDesarrollo: false`, `estadoModulo: "ACTIVO"`, `esParalizada`, `tieneFichaDestrabe`, `estadoObra`, `subEstado`, `motivo`, `hitoActual`, `fechaParalizacion`, `fechaEstimadaDestrabe`, `responsable`, `presupuestoNecesario2027`, `apm2027`, `fechaActualizacion` y `detalle` cuando `incluirDetalle=true`).
     ///
     /// ### Rendimiento y frescura de datos
     /// - **Caché L1 pre-serializada (`byte[]` UTF-8) + `ETag`/`304 Not Modified`:** responde desde RAM en **&lt; 20 ms** comprimido con Brotli/Gzip. Si el cliente envía `If-None-Match` y no hubo cambios, responde `304 Not Modified` (0 bytes).
     /// - **Caché L2 persistente en SQL Server (`[Ext].[CacheSspMonitoreoRaw]`):** sobrevive reinicios de IIS/servidor sin obligar al usuario a esperar al SSP externo.
     /// - **Refresco automático SSP:** un worker en segundo plano actualiza `tipo=1` cada **10 minutos** (configurable en `SspApi:MonitoreoRefreshMinutes`).
-    /// - **Frescura en tiempo real (0 s) de datos locales:** cualquier cambio en riesgos, priorizados, compromisos o alertas invalida la caché al instante.
+    /// - **Frescura en tiempo real (0 s) de datos locales:** cualquier cambio en riesgos, priorizados, compromisos, fichas de destrabe o alertas invalida la caché al instante.
     /// - **Detalle automático (`incluirDetalle`):** si se omite, vale `false` en carga nacional (`idProyecto == null`, ideal para pines) y `true` cuando se consulta un proyecto puntual (`idProyecto != null`, clic en un pin).
     /// - **Cabeceras de diagnóstico:** `ETag`, `X-Data-Source` (`MEMORY_L1` | `SQL_L2` | `SSP_LIVE`), `X-Ssp-Updated-At`, `X-Total-Count` y `Server-Timing`.
     /// </remarks>
@@ -51,7 +51,8 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
     /// <param name="soloPriorizados">Si es `true`, devuelve únicamente proyectos marcados como priorizados en la plataforma.</param>
     /// <param name="soloConRiesgos">Si es `true`, devuelve únicamente proyectos que tienen al menos un riesgo activo.</param>
     /// <param name="soloConCompromisosPendientes">Si es `true`, devuelve únicamente proyectos con compromisos pendientes, en curso o vencidos.</param>
-    /// <param name="incluirDetalle">Opcional. Si se omite, es `false` en carga nacional (`idProyecto == null`) y `true` cuando se envía `idProyecto`. En `false` omite `riesgo.items[]` y `compromisos.items[]` manteniendo todos los contadores y colores.</param>
+    /// <param name="soloParalizadas">Si es `true`, devuelve únicamente proyectos identificados como obras paralizadas (ficha de destrabe activa o estado SSP paralizado/suspendido).</param>
+    /// <param name="incluirDetalle">Opcional. Si se omite, es `false` en carga nacional (`idProyecto == null`) y `true` cuando se envía `idProyecto`. En `false` omite `riesgo.items[]`, `compromisos.items[]` y `obrasParalizadas.detalle` manteniendo todos los contadores y colores.</param>
     /// <param name="soloActivos">Opcional. Por defecto `true` en carga nacional (`idProyecto == null`) para devolver únicamente los proyectos de la cartera activa (excluye desactivados, convenios/contratos resueltos, transferencias, post ejecución, concluidos y liquidados). Enviar `false` para incluir todo el histórico SSP.</param>
     /// <param name="bypassCache">Por defecto `false`. Si es `true`, omite L1/L2 y consulta directamente al SSP y SQL Server.</param>
     /// <param name="ct">Token de cancelación HTTP.</param>
@@ -74,6 +75,7 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
         [FromQuery] bool? soloPriorizados = null,
         [FromQuery] bool? soloConRiesgos = null,
         [FromQuery] bool? soloConCompromisosPendientes = null,
+        [FromQuery] bool? soloParalizadas = null,
         [FromQuery] bool? incluirDetalle = null,
         [FromQuery] bool? soloActivos = null,
         [FromQuery] bool bypassCache = false,
@@ -89,6 +91,7 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
             SoloPriorizados: soloPriorizados,
             SoloConRiesgos: soloConRiesgos,
             SoloConCompromisosPendientes: soloConCompromisosPendientes,
+            SoloParalizadas: soloParalizadas,
             IncluirDetalle: incluirDetalle,
             SoloActivos: soloActivos,
             BypassCache: bypassCache);

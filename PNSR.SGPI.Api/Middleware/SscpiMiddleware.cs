@@ -68,7 +68,7 @@ public sealed class GlobalExceptionMiddleware(
                     .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray());
                 problem = new ValidationProblemDetails(errors)
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/validation",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/validation",
                     Title = "Error de validación",
                     Status = statusCode,
                     Detail = "Uno o más campos no cumplen las reglas de validación.",
@@ -81,7 +81,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = dex.Code;
                 problem = new ProblemDetails
                 {
-                    Type = $"https://sscpi.pnsr.gob.pe/errors/{dex.Code.ToLowerInvariant()}",
+                    Type = $"https://sigepir.pnsr.gob.pe/errors/{dex.Code.ToLowerInvariant()}",
                     Title = "Regla de negocio incumplida",
                     Status = statusCode,
                     Detail = dex.Message,
@@ -95,7 +95,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "ALMACENAMIENTO_SIN_PERMISOS";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/storage-permission",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/storage-permission",
                     Title = "Error de almacenamiento interno",
                     Status = statusCode,
                     Detail = "El servidor no cuenta con permisos de escritura en el repositorio de archivos configurado.",
@@ -108,7 +108,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "NO_AUTORIZADO";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/unauthorized",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/unauthorized",
                     Title = "No autorizado",
                     Status = statusCode,
                     Detail = string.IsNullOrWhiteSpace(uex.Message) ? "Se requiere autenticación válida para acceder a este recurso." : uex.Message,
@@ -121,7 +121,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "PARAMETRO_INVALIDO";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/bad-request",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/bad-request",
                     Title = "Parámetro inválido",
                     Status = statusCode,
                     Detail = "Uno o más parámetros de la solicitud tienen formato o valor inválido.",
@@ -134,7 +134,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "SOLICITUD_CANCELADA";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/client-closed",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/client-closed",
                     Title = "Solicitud cancelada por el cliente",
                     Status = statusCode,
                     Detail = "La operación fue cancelada antes de completarse.",
@@ -149,7 +149,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "BASE_DATOS_NO_DISPONIBLE";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/database-unavailable",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/database-unavailable",
                     Title = "Base de datos no disponible",
                     Status = statusCode,
                     Detail = "El servicio de base de datos no está disponible temporalmente o excedió el tiempo de espera.",
@@ -171,7 +171,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "TIEMPO_ESPERA_EXTERNO";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/gateway-timeout",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/gateway-timeout",
                     Title = "Tiempo de espera agotado",
                     Status = statusCode,
                     Detail = "Un servicio externo (SSP/MEF/OGEI) excedió el tiempo máximo de respuesta.",
@@ -185,7 +185,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "SERVICIO_EXTERNO_NO_DISPONIBLE";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/bad-gateway",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/bad-gateway",
                     Title = "Error en servicio externo",
                     Status = statusCode,
                     Detail = "No se pudo completar la comunicación con el servicio externo solicitado.",
@@ -206,7 +206,7 @@ public sealed class GlobalExceptionMiddleware(
 
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/forbidden",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/forbidden",
                     Title = "Acceso denegado",
                     Status = statusCode,
                     Detail = fex.Message,
@@ -219,7 +219,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "RECURSO_NO_ENCONTRADO";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/not-found",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/not-found",
                     Title = "Recurso no encontrado",
                     Status = statusCode,
                     Detail = nex.Message,
@@ -232,7 +232,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "CONFLICTO_CONCURRENCIA";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/concurrency-conflict",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/concurrency-conflict",
                     Title = "Conflicto de concurrencia optimista",
                     Status = statusCode,
                     Detail = cex.Message,
@@ -245,7 +245,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "CONFLICTO_CONCURRENCIA";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/concurrency-conflict",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/concurrency-conflict",
                     Title = "Conflicto de concurrencia optimista",
                     Status = statusCode,
                     Detail = "El registro fue modificado por otro usuario. Recargue la información e intente nuevamente.",
@@ -263,7 +263,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "ERROR_INTERNO";
                 problem = new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/internal-server-error",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/internal-server-error",
                     Title = "Error interno del servidor",
                     Status = statusCode,
                     Detail = "Ocurrió un error inesperado procesando la solicitud.",
@@ -289,7 +289,7 @@ public sealed class GlobalExceptionMiddleware(
             {
                 return (StatusCodes.Status409Conflict, "REGISTRO_DUPLICADO", new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/duplicate-record",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/duplicate-record",
                     Title = "Registro duplicado",
                     Status = StatusCodes.Status409Conflict,
                     Detail = "Ya existe un registro activo con el mismo código o clave única.",
@@ -301,7 +301,7 @@ public sealed class GlobalExceptionMiddleware(
             {
                 return (StatusCodes.Status400BadRequest, "REFERENCIA_INVALIDA", new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/invalid-reference",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/invalid-reference",
                     Title = "Referencia inválida",
                     Status = StatusCodes.Status400BadRequest,
                     Detail = "Uno o más identificadores referenciados no existen o incumplen reglas de integridad.",
@@ -313,7 +313,7 @@ public sealed class GlobalExceptionMiddleware(
             {
                 return (StatusCodes.Status400BadRequest, "INTEGRIDAD_DATOS", new ProblemDetails
                 {
-                    Type = "https://sscpi.pnsr.gob.pe/errors/data-integrity",
+                    Type = "https://sigepir.pnsr.gob.pe/errors/data-integrity",
                     Title = "Datos incompatibles con el esquema",
                     Status = StatusCodes.Status400BadRequest,
                     Detail = "Los datos enviados exceden la longitud permitida o incumplen restricciones del modelo.",
@@ -325,7 +325,7 @@ public sealed class GlobalExceptionMiddleware(
         logger.LogError(ex, "Error de persistencia en {Path} (TraceId: {TraceId})", path, traceId);
         return (StatusCodes.Status503ServiceUnavailable, "BASE_DATOS_ERROR", new ProblemDetails
         {
-            Type = "https://sscpi.pnsr.gob.pe/errors/database-error",
+            Type = "https://sigepir.pnsr.gob.pe/errors/database-error",
             Title = "Error de persistencia",
             Status = StatusCodes.Status503ServiceUnavailable,
             Detail = "No se pudo completar la operación en base de datos.",

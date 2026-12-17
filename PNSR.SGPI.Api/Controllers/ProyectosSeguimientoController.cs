@@ -39,6 +39,14 @@ public sealed class ProyectosSeguimientoController(
     public async Task<ActionResult<ProyectoFicha360Dto>> GetFicha360([FromRoute] string cui, CancellationToken ct)
         => Ok(await proyectoService.GetFicha360Async(cui, ct));
 
+    [HttpGet("proyectos/{cui}/lectura-ia")]
+    [Authorize(Policy = PermissionCodes.ProyectosVer)]
+    public async Task<ActionResult<LecturaIaProyectoDto>> GetLecturaIa(
+        [FromRoute] string cui,
+        [FromQuery] bool refresh = false,
+        CancellationToken ct = default)
+        => Ok(await proyectoService.GetLecturaIaAsync(cui, refresh, ct));
+
     [HttpPost("proyectos/{cui}/hitos/{hitoId:long}/reprogramar")]
     [Authorize(Policy = PermissionCodes.SeguimientoRegistrar)]
     public async Task<ActionResult<HitoDto>> ReprogramarHito(

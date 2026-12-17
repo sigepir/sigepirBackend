@@ -78,4 +78,24 @@ public sealed class CatalogosParametrosController(
         await calendarioCortesValidator.ValidateAndThrowAsync(request, ct);
         return Ok(await parametroService.UpdateCalendarioCortesAsync(request, ct));
     }
+
+    [HttpGet("parametros/cortes-cerrados")]
+    [Authorize(Policy = PermissionCodes.ParametrosVer)]
+    public async Task<ActionResult<IReadOnlyList<CorteCerradoDto>>> GetCortesCerrados(CancellationToken ct)
+        => Ok(await parametroService.GetCortesCerradosAsync(ct));
+
+    [HttpPost("parametros/cortes-cerrados")]
+    [Authorize(Policy = PermissionCodes.CortesConfigurar)]
+    public async Task<ActionResult<CorteCerradoDto>> CerrarCorte(
+        [FromBody] CerrarCorteRequest request, CancellationToken ct)
+        => Ok(await parametroService.CerrarCorteAsync(request, ct));
+
+    [HttpDelete("parametros/cortes-cerrados/{tipoCorte}/{periodoClave}")]
+    [Authorize(Policy = PermissionCodes.CortesConfigurar)]
+    public async Task<IActionResult> ReabrirCorte(
+        [FromRoute] string tipoCorte, [FromRoute] string periodoClave, CancellationToken ct)
+    {
+        await parametroService.ReabrirCorteAsync(tipoCorte, periodoClave, ct);
+        return NoContent();
+    }
 }
