@@ -10,10 +10,14 @@ param(
     [string]$Server = "localhost,1433",
     [string]$User = "sa",
     [string]$Password = "TuPasswordFuerte123!",
-    [switch]$IncludeDemoSeeds
+    [switch]$IncludeDemoSeeds,
+    [switch]$AllowRemoteReset
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $AllowRemoteReset -and $Server -notmatch "^(localhost|127\.0\.0\.1|\.)(,\d+)?$") {
+    throw "BLOQUEO DE SEGURIDAD: Reset_BD_SIGEPIR.ps1 elimina la BD completa y solo se permite en localhost. Si realmente deseas ejecutarlo en '$Server', pasa -AllowRemoteReset (NUNCA usar en Producción)."
+}
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 Write-Host "1/2 Eliminando BD_SIGEPIR en $Server (si existe)..." -ForegroundColor Yellow
