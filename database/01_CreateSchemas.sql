@@ -1,5 +1,5 @@
--- 01_CreateSchemas.sql | BD_SSCPI | Autor: JBBV
-USE [BD_SSCPI];
+-- 01_CreateSchemas.sql | BD_SIGEPIR
+USE [BD_SIGEPIR];
 GO
 
 SET ANSI_NULLS ON;

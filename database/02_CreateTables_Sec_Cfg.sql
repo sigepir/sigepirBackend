@@ -1,5 +1,5 @@
--- 02_CreateTables_Sec_Cfg.sql | BD_SSCPI | Autor: JBBV
-USE [BD_SSCPI];
+-- 02_CreateTables_Sec_Cfg.sql | BD_SIGEPIR
+USE [BD_SIGEPIR];
 GO
 
 SET ANSI_NULLS ON;
@@ -48,6 +48,7 @@ BEGIN
         [UnidadOrganicaId]    BIGINT               NOT NULL,
         [Subunidad]           NVARCHAR(180)        NULL,
         [EsValidador]         CHAR(1)              NOT NULL CONSTRAINT [DK_Usuarios_EsValidador] DEFAULT ('N'),
+        [EsCoordinador]       CHAR(1)              NOT NULL CONSTRAINT [DK_Usuarios_EsCoordinador] DEFAULT ('N'),
         [OcultoSelector]      CHAR(1)              NOT NULL CONSTRAINT [DK_Usuarios_OcultoSelector] DEFAULT ('N'),
         [PreferenciaNav]      VARCHAR(15)          NOT NULL CONSTRAINT [DK_Usuarios_PreferenciaNav] DEFAULT ('fijo'),
         [HashContrasena]      VARCHAR(255)         NULL,
@@ -64,6 +65,7 @@ BEGIN
         CONSTRAINT [PK_Usuarios] PRIMARY KEY CLUSTERED ([UsuarioId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_Usuarios_Correo] UNIQUE ([Correo]),
         CONSTRAINT [CK_Usuarios_EsValidador] CHECK ([EsValidador] IN ('S','N')),
+        CONSTRAINT [CK_Usuarios_EsCoordinador] CHECK ([EsCoordinador] IN ('S','N')),
         CONSTRAINT [CK_Usuarios_OcultoSelector] CHECK ([OcultoSelector] IN ('S','N')),
         CONSTRAINT [CK_Usuarios_PreferenciaNav] CHECK ([PreferenciaNav] IN ('fijo','iconos','oculto')),
         CONSTRAINT [CK_Usuarios_Correo] CHECK ([Correo] LIKE N'%_@_%._%'),
@@ -264,7 +266,7 @@ BEGIN
         [FechaEliminacion]    DATETIMEOFFSET(0)    NULL,
         CONSTRAINT [PK_Menus] PRIMARY KEY CLUSTERED ([MenuId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [UK_Menus_Codigo] UNIQUE ([Codigo]),
-        CONSTRAINT [CK_Menus_TipoBadge] CHECK ([TipoBadge] IS NULL OR [TipoBadge] IN ('seg','alertas')),
+        CONSTRAINT [CK_Menus_TipoBadge] CHECK ([TipoBadge] IS NULL OR [TipoBadge] IN ('seg','alertas','validar','equipo')),
         CONSTRAINT [CK_Menus_VisibleDefecto] CHECK ([VisibleDefecto] IN ('S','N')),
         CONSTRAINT [CK_Menus_Activo] CHECK ([Activo] IN ('S','N')),
         CONSTRAINT [CK_Menus_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))

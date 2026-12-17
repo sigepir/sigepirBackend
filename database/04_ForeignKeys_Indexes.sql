@@ -1,11 +1,21 @@
--- 04_ForeignKeys_Indexes.sql | BD_SSCPI | Autor: JBBV
-USE [BD_SSCPI];
+-- 04_ForeignKeys_Indexes.sql | BD_SIGEPIR
+USE [BD_SIGEPIR];
 GO
 
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_ProyectoGestiones_UsuarioValidador' AND parent_object_id = OBJECT_ID(N'[App].[ProyectoGestiones]'))
+    ALTER TABLE [App].[ProyectoGestiones] WITH CHECK ADD CONSTRAINT [FK_ProyectoGestiones_UsuarioValidador] FOREIGN KEY ([UsuarioIdValidador]) REFERENCES [Sec].[Usuarios]([UsuarioId]) ON DELETE NO ACTION;
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_SeguimientosSemanales_UsuarioValidador' AND parent_object_id = OBJECT_ID(N'[App].[SeguimientosSemanales]'))
+    ALTER TABLE [App].[SeguimientosSemanales] WITH CHECK ADD CONSTRAINT [FK_SeguimientosSemanales_UsuarioValidador] FOREIGN KEY ([UsuarioIdValidador]) REFERENCES [Sec].[Usuarios]([UsuarioId]) ON DELETE NO ACTION;
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_DestrabeFichas_ProyectoGestion' AND parent_object_id = OBJECT_ID(N'[App].[DestrabeFichas]'))
+    ALTER TABLE [App].[DestrabeFichas] WITH CHECK ADD CONSTRAINT [FK_DestrabeFichas_ProyectoGestion] FOREIGN KEY ([ProyectoGestionId]) REFERENCES [App].[ProyectoGestiones]([ProyectoGestionId]) ON DELETE NO ACTION;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_DestrabeFichas_ProyectoGestionId' AND object_id = OBJECT_ID(N'[App].[DestrabeFichas]'))
+    CREATE UNIQUE INDEX [UX_DestrabeFichas_ProyectoGestionId] ON [App].[DestrabeFichas]([ProyectoGestionId]) WHERE [Eliminado] = 'N';
 GO
 
 -- Foreign Keys

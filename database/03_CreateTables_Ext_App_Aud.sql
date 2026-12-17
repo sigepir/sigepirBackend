@@ -1,5 +1,5 @@
--- 03_CreateTables_Ext_App_Aud.sql | BD_SSCPI | Autor: JBBV
-USE [BD_SSCPI];
+-- 03_CreateTables_Ext_App_Aud.sql | BD_SIGEPIR
+USE [BD_SIGEPIR];
 GO
 
 SET ANSI_NULLS ON;
@@ -346,6 +346,8 @@ BEGIN
         [CulminaAnioVigente]    NVARCHAR(10)         NOT NULL CONSTRAINT [DK_ProyectoGestiones_CulminaAnioVigente] DEFAULT (N'Duda'),
         [EsMultianualSiguiente] CHAR(1)              NOT NULL CONSTRAINT [DK_ProyectoGestiones_EsMultianualSiguiente] DEFAULT ('N'),
         [UsuarioIdResponsable]  BIGINT               NULL,
+        [UsuarioIdValidador]    BIGINT               NULL,
+        [SubunidadCodigo]       NVARCHAR(10)         NULL,
         [FuenteIdPrimaria]      BIGINT               NOT NULL,
         [EsSaldoObra]           CHAR(1)              NOT NULL CONSTRAINT [DK_ProyectoGestiones_EsSaldoObra] DEFAULT ('N'),
         [EsCarteraPriorizadaMvcs] CHAR(1)            NOT NULL CONSTRAINT [DK_ProyectoGestiones_EsCarteraPriorizadaMvcs] DEFAULT ('N'),
@@ -464,6 +466,10 @@ BEGIN
         [RevisoRiesgos]        CHAR(1)              NOT NULL CONSTRAINT [DK_SeguimientosSemanales_RevisoRiesgos] DEFAULT ('N'),
         [ArchivoId]            BIGINT               NULL,
         [UsuarioId]            BIGINT               NOT NULL,
+        [EstadoValidacion]     NVARCHAR(20)         NULL,
+        [UsuarioIdValidador]   BIGINT               NULL,
+        [FechaValidacion]      DATETIMEOFFSET(0)    NULL,
+        [ObservacionValidacion] NVARCHAR(1000)      NULL,
         [Activo]               CHAR(1)              NOT NULL CONSTRAINT [DK_SeguimientosSemanales_Activo] DEFAULT ('S'),
         [UsuarioCreacion]      BIGINT               NULL,
         [FechaCreacion]        DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_SeguimientosSemanales_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
@@ -1082,6 +1088,63 @@ BEGIN
         CONSTRAINT [CK_Valorizaciones_Estado] CHECK ([EstadoValorizacion] IN ('PAGADA','EN_TRAMITE')),
         CONSTRAINT [CK_Valorizaciones_Activo] CHECK ([Activo] IN ('S','N')),
         CONSTRAINT [CK_Valorizaciones_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
+    );
+END;
+GO
+
+IF OBJECT_ID(N'[App].[DestrabeFichas]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [App].[DestrabeFichas] (
+        [DestrabeFichaId]         BIGINT IDENTITY(1,1) NOT NULL,
+        [ProyectoGestionId]       BIGINT               NOT NULL,
+        [Cui]                     NVARCHAR(20)         NOT NULL,
+        [EstadoObra]              NVARCHAR(30)         NOT NULL CONSTRAINT [DF_DestrabeFichas_EstadoObra] DEFAULT (N'Paralizada'),
+        [SubEstado]               NVARCHAR(120)        NULL,
+        [Motivo]                  NVARCHAR(500)        NULL,
+        [HitoActual]              NVARCHAR(120)        NULL,
+        [FechaParalizacion]       NVARCHAR(30)         NULL,
+        [FechaEstimadaDestrabe]   NVARCHAR(30)         NULL,
+        [EstadoSituacional]       NVARCHAR(1000)       NULL,
+        [AccionesDestrabe]        NVARCHAR(1000)       NULL,
+        [AccionesReactivacion]    NVARCHAR(1000)       NULL,
+        [Responsable]             NVARCHAR(200)        NULL,
+        [PresupuestoNecesario2027] DECIMAL(18,2)       NULL,
+        [Apm2027]                 DECIMAL(18,2)        NULL,
+        [ProcesoSeleccionJson]    NVARCHAR(MAX)        NULL,
+        [MotivoInclusionRetiro]   NVARCHAR(500)        NULL,
+        [FechaActualizacion]      DATE                 NOT NULL,
+        [Activo]                  CHAR(1)              NOT NULL CONSTRAINT [DF_DestrabeFichas_Activo] DEFAULT ('S'),
+        [Eliminado]               CHAR(1)              NOT NULL CONSTRAINT [DF_DestrabeFichas_Eliminado] DEFAULT ('N'),
+        [UsuarioCreacion]         BIGINT               NULL,
+        [FechaCreacion]           DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DF_DestrabeFichas_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
+        [UsuarioModificacion]     BIGINT               NULL,
+        [FechaModificacion]       DATETIMEOFFSET(0)    NULL,
+        [UsuarioEliminacion]      BIGINT               NULL,
+        [FechaEliminacion]        DATETIMEOFFSET(0)    NULL,
+        [Version]                 INT                  NOT NULL CONSTRAINT [DF_DestrabeFichas_Version] DEFAULT (1),
+        CONSTRAINT [PK_App_DestrabeFichas] PRIMARY KEY CLUSTERED ([DestrabeFichaId]) WITH (FILLFACTOR = 80),
+        CONSTRAINT [CK_DestrabeFichas_Activo] CHECK ([Activo] IN ('S','N')),
+        CONSTRAINT [CK_DestrabeFichas_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
+    );
+END;
+GO
+
+IF OBJECT_ID(N'[App].[DestrabeCargas]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [App].[DestrabeCargas] (
+        [DestrabeCargaId]         BIGINT IDENTITY(1,1) NOT NULL,
+        [ArchivoNombre]           NVARCHAR(260)        NOT NULL,
+        [HojaNombre]              NVARCHAR(120)        NOT NULL,
+        [UsuarioNombre]           NVARCHAR(200)        NOT NULL,
+        [TotalFilas]              INT                  NOT NULL,
+        [FilasAplicadas]          INT                  NOT NULL,
+        [FilasOmitidas]           INT                  NOT NULL,
+        [FechaCarga]              DATETIMEOFFSET(0)    NOT NULL,
+        [UsuarioCreacion]         BIGINT               NULL,
+        [FechaCreacion]           DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DF_DestrabeCargas_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
+        [UsuarioModificacion]     BIGINT               NULL,
+        [FechaModificacion]       DATETIMEOFFSET(0)    NULL,
+        CONSTRAINT [PK_App_DestrabeCargas] PRIMARY KEY CLUSTERED ([DestrabeCargaId]) WITH (FILLFACTOR = 80)
     );
 END;
 GO

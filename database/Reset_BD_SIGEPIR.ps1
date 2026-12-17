@@ -1,10 +1,10 @@
 ﻿<#
 .SYNOPSIS
-    Elimina la base de datos BD_SSCPI y ejecuta todos los scripts SQL desde cero (00..06, y opcionalmente 07 demo).
+    Elimina la base de datos BD_SIGEPIR y ejecuta la migración completa desde cero (00..06, y opcionalmente 07 demo).
 .EXAMPLE
-    .\Reset_BD_SSCPI.ps1
-    .\Reset_BD_SSCPI.ps1 -IncludeDemoSeeds
-    .\Reset_BD_SSCPI.ps1 -Server "localhost,1433" -User "sa" -Password "TuPasswordFuerte123!"
+    .\Reset_BD_SIGEPIR.ps1
+    .\Reset_BD_SIGEPIR.ps1 -IncludeDemoSeeds
+    .\Reset_BD_SIGEPIR.ps1 -Server "localhost,1433" -User "sa" -Password "TuPasswordFuerte123!"
 #>
 param(
     [string]$Server = "localhost,1433",
@@ -16,17 +16,17 @@ param(
 $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-Write-Host "1/2 Eliminando BD_SSCPI en $Server (si existe)..." -ForegroundColor Yellow
+Write-Host "1/2 Eliminando BD_SIGEPIR en $Server (si existe)..." -ForegroundColor Yellow
 $dropSql = @"
-IF DB_ID(N'BD_SSCPI') IS NOT NULL
+IF DB_ID(N'BD_SIGEPIR') IS NOT NULL
 BEGIN
-    ALTER DATABASE [BD_SSCPI] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-    DROP DATABASE [BD_SSCPI];
+    ALTER DATABASE [BD_SIGEPIR] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+    DROP DATABASE [BD_SIGEPIR];
 END;
 "@
 
 sqlcmd -S $Server -d master -U $User -P $Password -C -I -b -Q $dropSql
-if ($LASTEXITCODE -ne 0) { throw "Error al eliminar BD_SSCPI." }
+if ($LASTEXITCODE -ne 0) { throw "Error al eliminar BD_SIGEPIR." }
 
 $scripts = @(
     "00_CreateDatabase.sql",
@@ -34,7 +34,7 @@ $scripts = @(
     "02_CreateTables_Sec_Cfg.sql",
     "03_CreateTables_Ext_App_Aud.sql",
     "04_ForeignKeys_Indexes.sql",
-    "05_Security_u_sscpi.sql",
+    "05_Security_u_sigepir.sql",
     "06_Seeds_Iniciales.sql"
 )
 
@@ -42,7 +42,7 @@ if ($IncludeDemoSeeds) {
     $scripts += "07_Seeds_Operativas_Demo.sql"
 }
 
-Write-Host "2/2 Ejecutando scripts en orden ($($scripts.Count) archivos)..." -ForegroundColor Cyan
+Write-Host "2/2 Ejecutando migración limpia desde cero ($($scripts.Count) scripts)..." -ForegroundColor Cyan
 foreach ($file in $scripts) {
     $fullPath = Join-Path $scriptDir $file
     Write-Host "  -> Ejecutando $file ..." -ForegroundColor Gray
@@ -52,4 +52,4 @@ foreach ($file in $scripts) {
     }
 }
 
-Write-Host "BD_SSCPI recreada correctamente desde cero (incluye TipoCompromiso, Priorizaciones desacopladas y Ext.CacheSspMonitoreoRaw)." -ForegroundColor Green
+Write-Host "BD_SIGEPIR creada correctamente desde cero (esquema completo SIGEPIR + Destrabe + RBAC/Menús v25)." -ForegroundColor Green

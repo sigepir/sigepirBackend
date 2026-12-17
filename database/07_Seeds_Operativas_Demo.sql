@@ -1,5 +1,5 @@
--- 07_Seeds_Operativas_Demo.sql | BD_SSCPI | Autor: JBBV | SOLO DESARROLLO
-USE [BD_SSCPI];
+-- 07_Seeds_Operativas_Demo.sql | BD_SIGEPIR | SOLO DESARROLLO
+USE [BD_SIGEPIR];
 GO
 
 SET ANSI_NULLS ON;

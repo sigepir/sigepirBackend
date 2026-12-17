@@ -1,5 +1,5 @@
--- 06_Seeds_Iniciales.sql | BD_SSCPI | Autor: JBBV
-USE [BD_SSCPI];
+-- 06_Seeds_Iniciales.sql | BD_SIGEPIR
+USE [BD_SIGEPIR];
 GO
 
 SET ANSI_NULLS ON;
@@ -463,7 +463,7 @@ USING (
         ('menu_inicio',      N'SEGUIMIENTO', N'Inicio',             '/seguimiento/dashboard',      'home',            NULL,                 NULL,      'dashboard.ver',   10),
         ('menu_proyectos',   N'SEGUIMIENTO', N'Proyectos',          '/seguimiento/cartera',        'drop',            NULL,                 NULL,      'proyectos.ver',   20),
         ('menu_seguimiento', N'SEGUIMIENTO', N'Registro semanal',   '/seguimiento/avance-semanal', 'check-square',    NULL,                 'seg',     'seguimiento.ver', 30),
-        ('menu_priorizados', N'SEGUIMIENTO', N'Cartera priorizada', '/seguimiento/priorizados',    'star',            'text-risk-mid-text', NULL,      'priorizados.ver', 40),
+        ('menu_priorizados', N'SEGUIMIENTO', N'Compromisos ante el VMCS', '/seguimiento/vmcs', 'star', 'text-risk-mid-text', NULL, 'priorizados.ver', 40),
         ('menu_riesgos',     N'GESTIÓN',     N'Riesgos',            '/seguimiento/riesgos',        'alert-triangle',  NULL,                 NULL,      'riesgos.ver',     50),
         ('menu_alertas',     N'GESTIÓN',     N'Alertas',            '/seguimiento/alertas',        'bell',            NULL,                 'alertas', 'alertas.ver',     60),
         ('menu_compromisos', N'GESTIÓN',     N'Compromisos',        '/seguimiento/compromisos',    'clipboard-check', NULL,                 NULL,      'compromisos.ver', 70),
@@ -581,7 +581,9 @@ USING (
         ('SSI_MEF',      N'Sistema de Seguimiento de Inversiones MEF',N'Ministerio de Economía', 'API_REST',            'https://ofi5.mef.gob.pe/invierteWS/',               2),
         ('INVIERTE_PE',  N'Banco de Inversiones / Formato 12-B (MEF)',N'Ministerio de Economía', 'API_REST',            'https://ofi5.mef.gob.pe/invierteWS/Ssi/',           3),
         ('SEACE_OECE',   N'Portal de Contrataciones Abiertas (OCDS)', N'OECE',                   'API_REST',            'https://contratacionesabiertas.oece.gob.pe/api/v1', 4),
-        ('PNSR_CAPTURA', N'Captura Semanal y Gestión Propia SSCPI',   N'PNSR',                   'CAPTURA_PROPIA',      NULL,                                                5)
+        ('PNSR_CAPTURA', N'Captura Semanal y Gestión Propia SIGEPIR', N'PNSR',                   'CAPTURA_PROPIA',      NULL,                                                5),
+        ('SIAF_OGEI',    N'SIAF — Vistas SQL OGEI (UE 1443)',         N'OGEI / MVCS',            'API_REST',            'sql://ogei/vw_SIGEPIR_SIAF_Presupuesto',            6),
+        ('SIGA_OGEI',    N'SIGA — Vistas SQL OGEI (UE 1443)',         N'OGEI / MVCS',            'API_REST',            'sql://ogei/vw_SIGEPIR_SIGA_ContratosProcesos',      7)
     ) AS v([Codigo],[Nombre],[EntidadEmisora],[MecCod],[UrlReferencia],[PrioridadGeneral])
     INNER JOIN [Cfg].[MecanismosFuente] AS mf ON mf.[Codigo] = v.[MecCod]
 ) AS src
@@ -686,6 +688,107 @@ BEGIN
         INSERT ([Codigo],[DiaAperturaSemanal],[HoraAperturaSemanal],[DiaCierreSemanal],[HoraCierreSemanal],[DiasAntesCierreMes],[HoraCierreMensual],[FeriadosJson])
         VALUES (src.[Codigo],src.[DiaAperturaSemanal],src.[HoraAperturaSemanal],src.[DiaCierreSemanal],src.[HoraCierreSemanal],src.[DiasAntesCierreMes],src.[HoraCierreMensual],src.[FeriadosJson]);
 END;
+
+-- 6. RBAC, MENUS Y PARAMETROS SIGEPIR v25 (CONSOLIDADOS PARA MIGRACION DESDE CERO)
+MERGE [Sec].[Permisos] AS tgt
+USING (VALUES
+    ('seguimiento.validar',   N'SEGUIMIENTO', N'Validar u observar el registro semanal de avance'),
+    ('equipo.ver',            N'EQUIPO',      N'Ver bandeja de equipo y asignaciones de proyectos'),
+    ('equipo.asignar',        N'EQUIPO',      N'Asignar responsables, validadores y subunidades a proyectos'),
+    ('equipo.cambiar_perfil', N'EQUIPO',      N'Cambiar perfil operativo (coordinador/validador/subunidad) en equipo'),
+    ('destrabe.ver',          N'DESTRABE',    N'Ver bandeja y ficha de obras paralizadas / destrabe'),
+    ('destrabe.gestionar',    N'DESTRABE',    N'Crear, editar, retirar fichas de destrabe y cargar Excel VMCS')
+) AS src([Codigo],[Modulo],[Descripcion])
+ON tgt.[Codigo] = src.[Codigo]
+WHEN NOT MATCHED THEN
+    INSERT ([Codigo],[Modulo],[Descripcion]) VALUES (src.[Codigo],src.[Modulo],src.[Descripcion]);
+
+MERGE [Sec].[RolPermisos] AS tgt
+USING (
+    SELECT r.[RolId], p.[PermisoId]
+    FROM (VALUES
+        ('ADMINISTRADOR',         'seguimiento.validar'),
+        ('ADMINISTRADOR',         'equipo.ver'),
+        ('ADMINISTRADOR',         'equipo.asignar'),
+        ('ADMINISTRADOR',         'equipo.cambiar_perfil'),
+        ('ADMINISTRADOR',         'destrabe.ver'),
+        ('ADMINISTRADOR',         'destrabe.gestionar'),
+        ('ANALISTA_UPP',          'seguimiento.validar'),
+        ('ANALISTA_UPP',          'equipo.ver'),
+        ('ANALISTA_UPP',          'destrabe.ver'),
+        ('ANALISTA_UPP',          'destrabe.gestionar'),
+        ('DIRECCION_EJECUTIVA',   'equipo.ver'),
+        ('DIRECCION_EJECUTIVA',   'destrabe.ver'),
+        ('JEFE_UNIDAD',           'dashboard.ver'),
+        ('JEFE_UNIDAD',           'proyectos.ver'),
+        ('JEFE_UNIDAD',           'proyectos.asignar_responsable'),
+        ('JEFE_UNIDAD',           'seguimiento.ver'),
+        ('JEFE_UNIDAD',           'seguimiento.validar'),
+        ('JEFE_UNIDAD',           'priorizados.ver'),
+        ('JEFE_UNIDAD',           'riesgos.ver'),
+        ('JEFE_UNIDAD',           'riesgos.crear_editar'),
+        ('JEFE_UNIDAD',           'riesgos.validar'),
+        ('JEFE_UNIDAD',           'riesgos.revisar_semanal'),
+        ('JEFE_UNIDAD',           'alertas.ver'),
+        ('JEFE_UNIDAD',           'compromisos.ver'),
+        ('JEFE_UNIDAD',           'compromisos.crear'),
+        ('JEFE_UNIDAD',           'compromisos.editar'),
+        ('JEFE_UNIDAD',           'reportes.ver'),
+        ('JEFE_UNIDAD',           'reportes.exportar_oficial'),
+        ('JEFE_UNIDAD',           'reportes.exportar_borrador_word'),
+        ('JEFE_UNIDAD',           'archivos.subir'),
+        ('JEFE_UNIDAD',           'archivos.descargar'),
+        ('JEFE_UNIDAD',           'equipo.ver'),
+        ('JEFE_UNIDAD',           'equipo.asignar'),
+        ('JEFE_UNIDAD',           'equipo.cambiar_perfil'),
+        ('JEFE_UNIDAD',           'destrabe.ver'),
+        ('JEFE_UNIDAD',           'destrabe.gestionar'),
+        ('COORDINADOR_VALIDADOR', 'seguimiento.validar'),
+        ('COORDINADOR_VALIDADOR', 'equipo.ver'),
+        ('COORDINADOR_VALIDADOR', 'equipo.asignar'),
+        ('COORDINADOR_VALIDADOR', 'destrabe.ver'),
+        ('COORDINADOR_VALIDADOR', 'destrabe.gestionar'),
+        ('REGISTRADOR',           'destrabe.ver'),
+        ('CONSULTA',              'dashboard.ver'),
+        ('CONSULTA',              'proyectos.ver'),
+        ('CONSULTA',              'seguimiento.ver'),
+        ('CONSULTA',              'priorizados.ver'),
+        ('CONSULTA',              'riesgos.ver'),
+        ('CONSULTA',              'alertas.ver'),
+        ('CONSULTA',              'compromisos.ver'),
+        ('CONSULTA',              'reportes.ver'),
+        ('CONSULTA',              'destrabe.ver')
+    ) AS v([RCod],[PCod])
+    INNER JOIN [Sec].[Roles] AS r ON r.[Codigo] = v.[RCod]
+    INNER JOIN [Sec].[Permisos] AS p ON p.[Codigo] = v.[PCod]
+) AS src
+ON tgt.[RolId] = src.[RolId] AND tgt.[PermisoId] = src.[PermisoId]
+WHEN NOT MATCHED THEN
+    INSERT ([RolId],[PermisoId]) VALUES (src.[RolId],src.[PermisoId]);
+
+MERGE [Sec].[Menus] AS tgt
+USING (
+    SELECT v.[Codigo], v.[Seccion], v.[Etiqueta], v.[Ruta], v.[Icono], v.[TipoBadge], p.[PermisoId], v.[OrdenVisual]
+    FROM (VALUES
+        ('MNU_VALIDAR',  N'SEGUIMIENTO', N'Validar avance',    '/seguimiento/validar',  'shield-check', 'validar', 'seguimiento.validar', 35),
+        ('MNU_EQUIPO',   N'GESTIÓN',     N'Equipo',            '/seguimiento/equipo',   'people',       'equipo',  'equipo.ver',          45),
+        ('MNU_DESTRABE', N'GESTIÓN',     N'Obras paralizadas', '/seguimiento/destrabe', 'pause-circle', NULL,      'destrabe.ver',        55)
+    ) AS v([Codigo],[Seccion],[Etiqueta],[Ruta],[Icono],[TipoBadge],[PermCod],[OrdenVisual])
+    INNER JOIN [Sec].[Permisos] AS p ON p.[Codigo] = v.[PermCod]
+) AS src
+ON tgt.[Codigo] = src.[Codigo]
+WHEN NOT MATCHED THEN
+    INSERT ([Codigo],[Seccion],[Etiqueta],[Ruta],[Icono],[TipoBadge],[PermisoId],[OrdenVisual],[VisibleDefecto])
+    VALUES (src.[Codigo],src.[Seccion],src.[Etiqueta],src.[Ruta],src.[Icono],src.[TipoBadge],src.[PermisoId],src.[OrdenVisual],'S');
+
+MERGE [Cfg].[Parametros] AS tgt
+USING (VALUES
+    ('seguimiento.desfase_fis_fin_pct', N'15.0', 'DECIMAL', 'MODULO', N'Umbral porcentual de desfase entre avance fisico y financiero (pp)')
+) AS src([Clave],[Valor],[TipoValor],[Ambito],[Descripcion])
+ON tgt.[Clave] = src.[Clave]
+WHEN NOT MATCHED THEN
+    INSERT ([Clave],[Valor],[TipoValor],[Ambito],[Descripcion])
+    VALUES (src.[Clave],src.[Valor],src.[TipoValor],src.[Ambito],src.[Descripcion]);
 
 COMMIT TRANSACTION;
 END TRY
