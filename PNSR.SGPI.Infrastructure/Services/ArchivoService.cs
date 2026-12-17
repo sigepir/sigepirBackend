@@ -23,7 +23,7 @@ public sealed class ArchivoService(
     public async Task<ArchivoMetadataDto> UploadAsync(
         Stream content, string fileName, string mimeType, string entidadTipo, long entidadId, string tipoEvidenciaCodigo, CancellationToken ct = default)
     {
-        var maxMb = await parameterCache.GetIntAsync("archivos.tamano_max_mb", 20, ct);
+        var maxMb = Math.Clamp(await parameterCache.GetIntAsync("archivos.tamano_max_mb", 5, ct), 1, 5);
         var mimeJson = await parameterCache.GetStringAsync("archivos.mime_permitidos", "[]", ct);
         var allowedMimes = JsonSerializer.Deserialize<List<string>>(mimeJson) ?? [];
 

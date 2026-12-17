@@ -90,7 +90,7 @@ public sealed class AlertasReportesArchivosAdminController(
 
     [HttpPost("archivos")]
     [Authorize(Policy = PermissionCodes.ArchivosSubir)]
-    [RequestSizeLimit(25 * 1024 * 1024)]
+    [RequestSizeLimit(5 * 1024 * 1024)]
     public async Task<ActionResult<ArchivoMetadataDto>> UploadArchivo(
         IFormFile file,
         [FromForm] string entidadTipo,

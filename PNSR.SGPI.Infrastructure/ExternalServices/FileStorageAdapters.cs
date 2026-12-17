@@ -142,23 +142,44 @@ public sealed class GoogleDriveFileStorage(
         };
         var metadataJson = JsonSerializer.Serialize(metadataObj);
 
-        using var multipartBody = BuildMultipartRelatedBody(boundary, metadataJson, bytes, mimeType);
-        using var req = new HttpRequestMessage(
-            HttpMethod.Post,
-            $"{DriveUploadEndpoint}?uploadType=multipart&supportsAllDrives=true&fields=id,name,sha256Checksum,size")
-        {
-            Content = multipartBody
-        };
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
         var client = httpClientFactory.CreateClient("GoogleDriveClient");
-        using var resp = await client.SendAsync(req, ct);
-        var respBody = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
+        HttpResponseMessage? resp = null;
+        string respBody = string.Empty;
+        for (var attempt = 1; attempt <= 2; attempt++)
         {
-            logger.LogError("Google Drive upload falló ({Status}): {Body}", (int)resp.StatusCode, respBody);
-            throw new DomainRuleException("GOOGLE_DRIVE_UPLOAD_ERROR",
-                $"No se pudo cargar el archivo en Google Drive (HTTP {(int)resp.StatusCode}).");
+            using var multipartBody = BuildMultipartRelatedBody(boundary, metadataJson, bytes, mimeType);
+            using var req = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"{DriveUploadEndpoint}?uploadType=multipart&supportsAllDrives=true&fields=id,name,sha256Checksum,size")
+            {
+                Content = multipartBody
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            try
+            {
+                resp = await client.SendAsync(req, ct);
+                respBody = await resp.Content.ReadAsStringAsync(ct);
+                break;
+            }
+            catch (HttpRequestException ex) when (attempt == 1)
+            {
+                logger.LogWarning(ex, "Error transitorio al subir '{File}' a Google Drive (intento 1/2). Reintentando...", safeName);
+                await Task.Delay(500, ct);
+            }
+        }
+
+        if (resp is null)
+            throw new DomainRuleException("GOOGLE_DRIVE_UPLOAD_ERROR", "No se obtuvo respuesta de Google Drive.");
+
+        using (resp)
+        {
+            if (!resp.IsSuccessStatusCode)
+            {
+                logger.LogError("Google Drive upload falló ({Status}): {Body}", (int)resp.StatusCode, respBody);
+                throw new DomainRuleException("GOOGLE_DRIVE_UPLOAD_ERROR",
+                    $"No se pudo cargar el archivo en Google Drive (HTTP {(int)resp.StatusCode}).");
+            }
         }
 
         using var doc = JsonDocument.Parse(respBody);
