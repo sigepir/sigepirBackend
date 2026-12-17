@@ -1,11 +1,14 @@
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
 using PNSR.SGPI.Domain.Entities.App;
 using PNSR.SGPI.Domain.Entities.Aud;
+using PNSR.SGPI.Infrastructure.Configuration;
 using PNSR.SGPI.Infrastructure.ExternalServices;
 using PNSR.SGPI.Infrastructure.Persistence;
 using PNSR.SGPI.Infrastructure.Persistence.Converters;
@@ -21,7 +24,7 @@ public sealed class MvcsSchemaAndAdaptersTests
     public void DbContextModel_MatchesAll76TablesAnd1ViewAcross5MvcsSchemas()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-            .UseSqlServer("Server=localhost;Database=BD_SSCPI;Trusted_Connection=True;")
+            .UseSqlServer("Server=localhost;Database=BD_SIGEPIR;Trusted_Connection=True;")
             .Options;
 
         using var db = new ApplicationDbContext(options);
@@ -31,7 +34,7 @@ public sealed class MvcsSchemaAndAdaptersTests
         var tables = entityTypes.Where(e => e.GetTableName() is not null).ToList();
         var views = entityTypes.Where(e => e.GetViewName() is not null).ToList();
 
-        Assert.Equal(82, tables.Count);
+        Assert.Equal(85, tables.Count);
         Assert.Single(views);
         Assert.Equal("vw_ProyectoConsolidado", views[0].GetViewName());
         Assert.Equal("App", views[0].GetViewSchema());
@@ -99,7 +102,7 @@ public sealed class MvcsSchemaAndAdaptersTests
     public void MvcsInterceptors_EnforceSoftDeleteAuditFieldsAndDeferredIdentityAudit()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-            .UseSqlServer("Server=localhost;Database=BD_SSCPI;Trusted_Connection=True;")
+            .UseSqlServer("Server=localhost;Database=BD_SIGEPIR;Trusted_Connection=True;")
             .Options;
 
         using var db = new ApplicationDbContext(options);
@@ -166,6 +169,65 @@ public sealed class MvcsSchemaAndAdaptersTests
         Assert.True(ArchivoService.HasValidMagicBytes(
             zipXlsxBytes,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+    }
+
+    [Fact]
+    public void GoogleDriveFileStorage_BuildsValidRs256ServiceAccountJwtAssertion()
+    {
+        using var rsa = RSA.Create(2048);
+        var privateKeyPem = rsa.ExportPkcs8PrivateKeyPem();
+        var creds = new GoogleDriveFileStorage.ServiceAccountCredentials(
+            "sigepir-drive@pnsr-mvcs.iam.gserviceaccount.com",
+            privateKeyPem,
+            "https://oauth2.googleapis.com/token");
+
+        var jwt = GoogleDriveFileStorage.BuildSignedJwtAssertion(creds, new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+        var parts = jwt.Split('.');
+        Assert.Equal(3, parts.Length);
+        Assert.All(parts, p => Assert.False(string.IsNullOrWhiteSpace(p)));
+    }
+
+    [Fact]
+    public async Task SeaceOcdsClient_ParseOeceBulkAsync_ParsesCsvAndOcdsJsonForTargetCuis()
+    {
+        var client = new SeaceOcdsClient(null!, NullLogger<SeaceOcdsClient>.Instance);
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "2410777" };
+
+        var csv = """
+            NOMENCLATURA,DESCRIPCION,NUM_CONTRATO,PROVEEDOR,RUC,MONTO_CONTRATADO,ESTADO_PROCESO,FECHA_CONVOCATORIA
+            LP-SM-12-2026-PNSR-1,"SALDO DE OBRA CUI 2410777 PALMA DERECHA",CTR-045-2026,"CONSORCIO AGUA RURAL",20601234567,3450000.50,Adjudicado,2026-10-15
+            LP-SM-99-2026-OTRO-1,"OTRA OBRA CUI 2999999 NO PERTENECE",CTR-999-2026,"OTRO PROVEEDOR",20111111111,100000.00,Convocado,2026-11-01
+            """;
+
+        await using var csvStream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var csvItems = await client.ParseOeceBulkAsync(csvStream, "oece_2026.csv", targets);
+        var csvRow = Assert.Single(csvItems);
+        Assert.Equal("2410777", csvRow.Cui);
+        Assert.Equal("CTR-045-2026", csvRow.CodigoContrato);
+        Assert.Equal(3450000.50m, csvRow.MontoContratado);
+
+        var ocdsJson = """
+            {
+              "records": [
+                {
+                  "compiledRelease": {
+                    "ocid": "ocds-dgv273-seacev3-2026-123",
+                    "planning": { "budget": { "projectID": "2410777" } },
+                    "tender": { "title": "AS-SM-08-2026-PNSR-1", "status": "complete", "tenderPeriod": { "startDate": "2026-09-01T00:00:00Z" } },
+                    "awards": [{ "date": "2026-10-10T00:00:00Z", "value": { "amount": 1250000.00 }, "suppliers": [{ "id": "PE-RUC-20555555555", "name": "CONSTRUCTORA ANDINA SAC" }] }]
+                  }
+                }
+              ]
+            }
+            """;
+
+        await using var jsonStream = new MemoryStream(Encoding.UTF8.GetBytes(ocdsJson));
+        var jsonItems = await client.ParseOeceBulkAsync(jsonStream, "oece_2026.json", targets);
+        var jsonRow = Assert.Single(jsonItems);
+        Assert.Equal("2410777", jsonRow.Cui);
+        Assert.Equal("AS-SM-08-2026-PNSR-1", jsonRow.Nomenclatura);
+        Assert.Equal("20555555555", jsonRow.RucEjecutor);
+        Assert.Equal(1250000.00m, jsonRow.MontoContratado);
     }
 
     private sealed class StubCurrentUser : ICurrentUserService
