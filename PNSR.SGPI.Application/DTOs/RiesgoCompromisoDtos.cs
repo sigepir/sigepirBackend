@@ -35,7 +35,14 @@ public sealed record RiesgoResumenDto(
     string Evento,
     IReadOnlyList<string> Cats,
     int AccionesCount,
-    int Version);
+    int Version,
+    string? Hito = null,
+    string? Resp = null,
+    DateOnly? Flim = null,
+    int AccionesAtendidasCount = 0,
+    string? UsuarioRegistro = null,
+    string? ValUsuario = null,
+    DateOnly? ValFecha = null);
 
 public sealed record RiesgoHistorialDto(
     long Id,
@@ -98,7 +105,8 @@ public sealed record CompromisoDto(
     DateOnly FechaRegistro,
     IReadOnlyList<long> ArchivoIds,
     int Version,
-    string Tipo = "Compromiso");
+    string Tipo = "Compromiso",
+    string? UsuarioRegistro = null);
 
 public sealed record CompromisoUpsertRequest(
     string Cui,
@@ -130,7 +138,8 @@ public sealed record PriorizadoItemDto(
     DateOnly FechaMeta,
     string Sustento,
     DateOnly FechaInicioVigencia,
-    int Version);
+    int Version,
+    string? UsuarioRegistro = null);
 
 public sealed record PriorizacionHistorialDto(
     long Id,

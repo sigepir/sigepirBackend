@@ -131,11 +131,17 @@ public sealed record InvierteF12BPayload(
     DateOnly FechaCorte);
 
 /// <summary>
-/// Puerto de Contrataciones Abiertas OECE / SEACE (OCDS) para contraste contractual.
+/// Puerto de Contrataciones Abiertas OECE / SEACE (OCDS + carga masiva CSV/JSON/ZIP) para contraste contractual y saldos de obra.
 /// </summary>
 public interface ISeaceClient
 {
     Task<IReadOnlyList<SeaceContratoPayload>> FetchContractsByCuiAsync(string cui, CancellationToken ct = default);
+
+    Task<IReadOnlyList<SeaceContratoPayload>> ParseOeceBulkAsync(
+        Stream fileStream,
+        string? fileName,
+        IReadOnlySet<string> targetCuis,
+        CancellationToken ct = default);
 }
 
 public sealed record SeaceContratoPayload(
@@ -145,7 +151,12 @@ public sealed record SeaceContratoPayload(
     string? RucEjecutor,
     decimal MontoContratado,
     DateOnly? FechaInicio,
-    DateOnly? FechaTermino);
+    DateOnly? FechaTermino,
+    string? Nomenclatura = null,
+    string? EstadoProceso = null,
+    DateOnly? FechaConvocatoria = null,
+    DateOnly? FechaBuenaPro = null,
+    string? UrlProceso = null);
 
 /// <summary>
 /// Puerto de almacenamiento de evidencias en Drive institucional (Decisión D7).
@@ -156,6 +167,149 @@ public interface IFileStorage
     Task<StoredFileResult> UploadAsync(Stream content, string fileName, string mimeType, string folderPath, CancellationToken ct = default);
     Task<Stream?> DownloadAsync(string driveFileId, CancellationToken ct = default);
     Task<FileIntegrityCheckResult> VerifyIntegrityAsync(string driveFileId, string expectedSha256, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Puerto desacoplado para Curva S oficial (SSP / Invierte.pe F12-B / INFOBRAS -> [Ext].[CacheCurvaSOficiales]).
+/// </summary>
+public interface ICurvaSOficialClient
+{
+    string SourceCode { get; }
+    Task<IReadOnlyList<SspCurvaSPayload>> FetchCurvaSByCuiAsync(string cui, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Puerto desacoplado para Valorizaciones oficiales (SSP tipo=8 / INFOBRAS -> [App].[Valorizaciones]).
+/// </summary>
+public interface IValorizacionesExternasClient
+{
+    string SourceCode { get; }
+    Task<IReadOnlyList<ValorizacionExternaPayload>> FetchValorizacionesByCuiAsync(string cui, CancellationToken ct = default);
+}
+
+public sealed record ValorizacionExternaPayload(
+    string Cui,
+    string NumeroValorizacion,
+    string Periodo,
+    decimal Monto,
+    string Estado,
+    DateOnly? FechaPago);
+
+/// <summary>
+/// Puerto desacoplado para Obras Paralizadas (SSP / INFOBRAS Ley 31589 -> migración desde Excel VMCS).
+/// </summary>
+public interface IDestrabeFuenteExterna
+{
+    string SourceCode { get; }
+    Task<IReadOnlyList<DestrabeExternoPayload>> FetchObrasParalizadasAsync(IEnumerable<string> cuis, CancellationToken ct = default);
+}
+
+public sealed record DestrabeExternoPayload(
+    string Cui,
+    string? CodigoInfobras,
+    string EstadoObra,
+    string? CausalParalizacion,
+    DateOnly? FechaParalizacion,
+    decimal? AvanceFisicoPct,
+    string? EntidadResponsable);
+
+/// <summary>
+/// Puerto para lectura de vistas SQL de solo lectura de SIAF en OGEI-MVCS
+/// (`vw_SIGEPIR_SIAF_Presupuesto` y `vw_SIGEPIR_SIAF_DevengadoMensual`).
+/// </summary>
+public interface ISiafOgeiViewClient
+{
+    bool IsEnabled { get; }
+    Task<IReadOnlyList<MefPresupuestoPayload>> FetchPresupuestoAsync(
+        IEnumerable<string> cuis,
+        short anio,
+        CancellationToken ct = default);
+}
+
+/// <summary>
+/// Puerto para lectura de vista SQL de solo lectura de SIGA en OGEI-MVCS
+/// (`vw_SIGEPIR_SIGA_ContratosProcesos`: contratos, órdenes y procesos de saldos de obra).
+/// </summary>
+public interface ISigaOgeiViewClient
+{
+    bool IsEnabled { get; }
+    Task<IReadOnlyList<SigaContratoProcesoPayload>> FetchContratosProcesosAsync(
+        IEnumerable<string> cuis,
+        short anio,
+        CancellationToken ct = default);
+}
+
+public sealed record SigaContratoProcesoPayload(
+    string Cui,
+    short AnioEje,
+    string TipoDocumento,
+    string NumeroDocumento,
+    string? NomenclaturaProceso,
+    string? Proveedor,
+    decimal MontoContratado,
+    string Estado,
+    DateOnly? FechaInicio,
+    DateOnly? FechaFin,
+    DateOnly FechaCorte);
+
+/// <summary>
+/// Puerto para generación de Lectura Ejecutiva de Proyectos asistida por IA (Gemini / OpenAI)
+/// con fallback automático al motor de reglas de SIGEPIR.
+/// </summary>
+public interface IAiProjectAdvisorClient
+{
+    bool IsConfigured { get; }
+    string ProviderName { get; }
+    string ModelName { get; }
+    Task<AiGeneratedReading?> GenerateProjectReadingAsync(AiProjectContext context, CancellationToken ct = default);
+}
+
+public sealed record AiProjectContext(
+    string Cui,
+    string Nombre,
+    string UnidadOrganica,
+    string Etapa,
+    string Estado,
+    string Ubicacion,
+    decimal Pim,
+    decimal Devengado,
+    decimal? AvanceFisicoReal,
+    decimal? AvanceFisicoProg,
+    decimal? RitmoSemanal,
+    string CulminaAnio,
+    bool LlegaMetaAnio,
+    decimal? AvanceProyectadoFinAnio,
+    decimal DevengadoProyectadoPct,
+    IReadOnlyList<string> HitosVencidos,
+    IReadOnlyList<string> RiesgosActivos,
+    string? EstadoSituacionalSsp,
+    string? UltimoSeguimiento,
+    DateOnly FechaCorte);
+
+public sealed record AiGeneratedReading(
+    string Texto,
+    IReadOnlyList<string> Acciones,
+    string Motor,
+    string Modelo,
+    DateTimeOffset GeneradoEn);
+
+/// <summary>
+/// Puerto de envío de correos electrónicos institucionales (SMTP / FILE_PREVIEW / LOG_ONLY).
+/// </summary>
+public interface IEmailSender
+{
+    string ProviderMode { get; }
+    Task<EmailSendResult> SendAsync(EmailMessage message, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Generador de plantillas HTML/Texto plano de correos electrónicos con línea gráfica institucional MVCS — PNSR.
+/// </summary>
+public interface IMvcsEmailTemplateBuilder
+{
+    (string Subject, string HtmlBody, string PlainTextBody) BuildResumenAlertas(MvcsResumenAlertasEmailModel model);
+    (string Subject, string HtmlBody, string PlainTextBody) BuildAlertaInmediata(MvcsAlertaInmediataEmailModel model);
+    (string Subject, string HtmlBody, string PlainTextBody) BuildAsignacionProyectos(MvcsAsignacionProyectosEmailModel model);
 }
 
 public sealed record StoredFileResult(

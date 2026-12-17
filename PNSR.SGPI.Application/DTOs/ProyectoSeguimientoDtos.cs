@@ -64,7 +64,17 @@ public sealed record ProyectoResumenDto(
     string? ContratoJson = null,
     string? Asig = null,
     IReadOnlyList<HitoDto>? Hitos = null,
-    IReadOnlyList<CurvaSPuntoDto>? CurvaS = null);
+    IReadOnlyList<CurvaSPuntoDto>? CurvaS = null,
+    string? AsigV = null,
+    string? Subunidad = null,
+    string? EstadoObra = null,
+    bool Paralizada = false,
+    bool EsSaldoObra = false,
+    decimal? ProyeccionFinAnio = null,
+    string? FuentePresupuesto = null,
+    DateOnly? FechaActualizacionPresupuesto = null,
+    string? FuenteCurvaS = null,
+    DateOnly? FechaActualizacionCurvaS = null);
 
 public sealed record PresupuestoDto(
     short Anio,
@@ -74,7 +84,9 @@ public sealed record PresupuestoDto(
     decimal Comprometido,
     decimal Devengado,
     decimal Girado,
-    string? EstadoSsi);
+    string? EstadoSsi,
+    string? FuenteCodigo = null,
+    DateOnly? FechaCorte = null);
 
 public sealed record CurvaSPuntoDto(
     DateOnly Fecha,
@@ -125,6 +137,15 @@ public sealed record ProyectoFicha360Dto(
     IReadOnlyList<CompromisoDto> Compromisos,
     IReadOnlyList<ContrasteFuenteDto> Contrastes);
 
+public sealed record LecturaIaProyectoDto(
+    string Cui,
+    string Texto,
+    IReadOnlyList<string> Acciones,
+    string Motor,
+    string Modelo,
+    bool UsaIaGenerativa,
+    DateTimeOffset GeneradoEn);
+
 public sealed record ReprogramarHitoRequest(
     DateOnly FechaNueva,
     string Motivo,
@@ -152,7 +173,13 @@ public sealed record SeguimientoBandejaItemDto(
     bool AlDia,
     string? Detalle,
     bool RevisoRiesgos,
-    bool TieneDiscrepancia);
+    bool TieneDiscrepancia,
+    string? Usuario = null,
+    string? Evidencia = null,
+    string? ValEstado = null,
+    string? ValUsuario = null,
+    DateOnly? ValFecha = null,
+    string? ValObs = null);
 
 public sealed record SeguimientoBandejaResponse(
     DateOnly FechaCorte,

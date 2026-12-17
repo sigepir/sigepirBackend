@@ -112,7 +112,8 @@ public sealed record UsuarioAdminDto(
     string? Subunidad,
     bool EsValidador,
     bool Activo,
-    IReadOnlyList<string> Roles);
+    IReadOnlyList<string> Roles,
+    bool EsCoordinador = false);
 
 public sealed record UsuarioAdminUpsertRequest(
     long? Id,
@@ -125,7 +126,8 @@ public sealed record UsuarioAdminUpsertRequest(
     string? ClaveInicial,
     IReadOnlyList<string> Roles,
     IReadOnlyList<AlcanceUnidadUpsertItem>? AlcanceUnidades,
-    bool Activo = true);
+    bool Activo = true,
+    bool EsCoordinador = false);
 
 public sealed record UsuarioEstadoRequest(bool Activo);
 

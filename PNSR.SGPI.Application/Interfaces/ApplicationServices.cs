@@ -31,6 +31,9 @@ public interface IParametroService
     Task<EscalasRiesgoDto> RestablecerOeceAsync(CancellationToken ct = default);
     Task<CalendarioCortesDto> GetCalendarioCortesAsync(CancellationToken ct = default);
     Task<CalendarioCortesDto> UpdateCalendarioCortesAsync(UpdateCalendarioCortesRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<CorteCerradoDto>> GetCortesCerradosAsync(CancellationToken ct = default);
+    Task<CorteCerradoDto> CerrarCorteAsync(CerrarCorteRequest request, CancellationToken ct = default);
+    Task ReabrirCorteAsync(string tipoCorte, string periodoClave, CancellationToken ct = default);
 }
 
 public interface IProyectoService
@@ -39,6 +42,7 @@ public interface IProyectoService
     Task<BusquedaGlobalResponse> SearchGlobalAsync(string query, CancellationToken ct = default);
     Task<PagedResult<ProyectoResumenDto>> GetProyectosAsync(ProyectoFilterQuery filter, CancellationToken ct = default);
     Task<ProyectoFicha360Dto> GetFicha360Async(string cui, CancellationToken ct = default);
+    Task<LecturaIaProyectoDto> GetLecturaIaAsync(string cui, bool refresh = false, CancellationToken ct = default);
     Task<HitoDto> ReprogramarHitoAsync(string cui, long hitoId, ReprogramarHitoRequest request, int? ifMatchVersion, CancellationToken ct = default);
     Task<ContrasteFuenteDto> ConciliarContrasteAsync(string cui, long contrasteId, ConciliarContrasteRequest request, CancellationToken ct = default);
 }
@@ -86,6 +90,17 @@ public interface IAlertaService
     Task<int> RecalcularAlertasAsync(CancellationToken ct = default);
 }
 
+public interface INotificacionService
+{
+    Task<NotificacionesBandejaResponse> GetMisNotificacionesAsync(bool soloNoLeidas = false, string? canal = null, int limit = 50, CancellationToken ct = default);
+    Task MarcarLeidaAsync(long notificacionId, CancellationToken ct = default);
+    Task<int> MarcarTodasLeidasAsync(CancellationToken ct = default);
+    Task<DespachoAlertasResultadoDto> DespacharNotificacionesAlertasAsync(DespachoAlertasRequest? request = null, CancellationToken ct = default);
+    Task<CorreoEnvioResultadoDto> EnviarResumenCorreoAsync(EnviarResumenCorreoRequest request, CancellationToken ct = default);
+    Task<CorreoEnvioResultadoDto> EnviarCorreoPruebaAsync(EnviarCorreoPruebaRequest request, CancellationToken ct = default);
+    Task<string> PrevisualizarPlantillaHtmlAsync(string tipo = "resumen", string? severidadMinima = null, CancellationToken ct = default);
+}
+
 public interface IReporteService
 {
     Task<AyudaMemoriaDto> GetAyudaMemoriaJsonAsync(string cui, string tipo, CancellationToken ct = default);
@@ -105,7 +120,7 @@ public interface IArchivoService
 public interface ISincronizacionService
 {
     Task<IReadOnlyList<LoteCargaDto>> GetLotesAsync(CancellationToken ct = default);
-    Task<LoteCargaDto> EjecutarSyncAsync(string fuenteCodigo, Stream? csvStream = null, CancellationToken ct = default);
+    Task<LoteCargaDto> EjecutarSyncAsync(string fuenteCodigo, Stream? csvStream = null, CancellationToken ct = default, string? fileName = null);
     Task EnsureSspPortfolioSyncedAsync(CancellationToken ct = default);
 }
 
@@ -135,6 +150,7 @@ public sealed record PnsrMonitoreoFilter(
     bool? SoloPriorizados = null,
     bool? SoloConRiesgos = null,
     bool? SoloConCompromisosPendientes = null,
+    bool? SoloParalizadas = null,
     bool? IncluirDetalle = null,
     bool? SoloActivos = null,
     bool BypassCache = false);

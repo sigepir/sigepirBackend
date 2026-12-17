@@ -98,6 +98,21 @@ public sealed record AnticipacionUpsertItem(
     short DiasHito,
     short DiasAccion);
 
+public sealed record CorteCerradoDto(
+    long Id,
+    string TipoCorte,
+    string PeriodoClave,
+    DateTimeOffset FechaApertura,
+    DateTimeOffset FechaCierre,
+    bool CerradoAutomatico);
+
+public sealed record CerrarCorteRequest(
+    string TipoCorte,
+    string PeriodoClave,
+    DateTimeOffset? FechaApertura = null,
+    DateTimeOffset? FechaCierre = null,
+    bool CerradoAutomatico = false);
+
 public sealed record CalendarioCortesDto(
     byte SemA,
     string SemAH,
@@ -105,7 +120,8 @@ public sealed record CalendarioCortesDto(
     string SemVH,
     byte MenN,
     string MenH,
-    IReadOnlyList<string> Feriados);
+    IReadOnlyList<string> Feriados,
+    IReadOnlyList<CorteCerradoDto>? CortesCerrados = null);
 
 public sealed record UpdateCalendarioCortesRequest(
     byte SemA,

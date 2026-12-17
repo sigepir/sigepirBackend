@@ -21,7 +21,8 @@ public sealed record UsuarioPerfilDto(
     string? Sub,
     string Rol,
     bool Valida,
-    string PreferenciaNav);
+    string PreferenciaNav,
+    bool Coord = false);
 
 public sealed record AlcanceUnidadDto(
     long UnidadOrganicaId,

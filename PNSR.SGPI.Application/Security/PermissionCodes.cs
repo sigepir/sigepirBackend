@@ -43,6 +43,14 @@ public static class PermissionCodes
     public const string ProyeccionMensualRegistrar = "proyeccion.mensual.registrar";
     public const string CartasFianzaEditar = "cartas_fianza.editar";
 
+    // Permisos atómicos v25 (Validación semanal, Equipo/Asignación y Destrabe)
+    public const string SeguimientoValidar = "seguimiento.validar";
+    public const string EquipoVer = "equipo.ver";
+    public const string EquipoAsignar = "equipo.asignar";
+    public const string EquipoCambiarPerfil = "equipo.cambiar_perfil";
+    public const string DestrabeVer = "destrabe.ver";
+    public const string DestrabeGestionar = "destrabe.gestionar";
+
     public static readonly IReadOnlyList<string> All =
     [
         DashboardVer, ProyectosVer, ProyectosAsignarResponsable,
@@ -57,6 +65,7 @@ public static class PermissionCodes
         SincronizacionVer, SincronizacionEjecutar,
         AuditoriaVer, AdminUsuariosRoles,
         AdminUsuariosVer, AdminUsuariosGestionar, AdminAuditoriaVer,
-        CortesConfigurar, ProyeccionMensualRegistrar, CartasFianzaEditar
+        CortesConfigurar, ProyeccionMensualRegistrar, CartasFianzaEditar,
+        SeguimientoValidar, EquipoVer, EquipoAsignar, EquipoCambiarPerfil, DestrabeVer, DestrabeGestionar
     ];
 }
