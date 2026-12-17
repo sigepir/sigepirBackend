@@ -212,7 +212,7 @@ public sealed class ReporteService(
         });
         await db.SaveChangesAsync(ct);
 
-        return new GeneratedFileResult(bytes, contentType, $"SSCPI_{tipoCodigo}_{fechaCorte:yyyyMMdd}_{codigo}.{ext}", codigo, hash);
+        return new GeneratedFileResult(bytes, contentType, $"SIGEPIR_{tipoCodigo}_{fechaCorte:yyyyMMdd}_{codigo}.{ext}", codigo, hash);
     }
 
     public async Task<VerificacionDocumentoDto?> VerificarCodigoAsync(string codigo, CancellationToken ct = default)

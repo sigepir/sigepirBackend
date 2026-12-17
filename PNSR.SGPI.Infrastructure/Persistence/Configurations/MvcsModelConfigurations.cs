@@ -326,6 +326,7 @@ internal static class MvcsModelBuilderExtensions
             e.HasOne(x => x.CacheSsp).WithOne().HasForeignKey<ProyectoGestion>(x => x.Cui);
             e.HasOne(x => x.UnidadOrganica).WithMany().HasForeignKey(x => x.UnidadOrganicaId);
             e.HasOne(x => x.UsuarioResponsable).WithMany().HasForeignKey(x => x.UsuarioIdResponsable);
+            e.HasOne(x => x.UsuarioValidador).WithMany().HasForeignKey(x => x.UsuarioIdValidador);
             e.HasOne(x => x.FuentePrimaria).WithMany().HasForeignKey(x => x.FuenteIdPrimaria);
         });
 
@@ -384,6 +385,7 @@ internal static class MvcsModelBuilderExtensions
             e.HasOne(x => x.ProyectoGestion).WithMany(x => x.Seguimientos).HasForeignKey(x => x.ProyectoGestionId);
             e.HasOne(x => x.Archivo).WithMany().HasForeignKey(x => x.ArchivoId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
+            e.HasOne(x => x.UsuarioValidador).WithMany().HasForeignKey(x => x.UsuarioIdValidador);
         });
 
         mb.Entity<SeguimientoHito>(e =>
@@ -630,6 +632,23 @@ internal static class MvcsModelBuilderExtensions
             e.HasIndex(x => new { x.ProyectoGestionId, x.NumeroValorizacion }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.Property(x => x.Monto).HasPrecision(18, 2);
             e.HasOne(x => x.ProyectoGestion).WithMany().HasForeignKey(x => x.ProyectoGestionId);
+        });
+
+        mb.Entity<DestrabeFicha>(e =>
+        {
+            e.ToTable("DestrabeFichas", "App");
+            e.HasKey(x => x.DestrabeFichaId);
+            e.Property(x => x.VersionRegistro).HasColumnName("Version");
+            e.HasIndex(x => x.ProyectoGestionId).IsUnique().HasFilter("[Eliminado] = 'N'");
+            e.Property(x => x.PresupuestoNecesario2027).HasPrecision(18, 2);
+            e.Property(x => x.Apm2027).HasPrecision(18, 2);
+            e.HasOne(x => x.ProyectoGestion).WithMany().HasForeignKey(x => x.ProyectoGestionId);
+        });
+
+        mb.Entity<DestrabeCarga>(e =>
+        {
+            e.ToTable("DestrabeCargas", "App");
+            e.HasKey(x => x.DestrabeCargaId);
         });
     }
 

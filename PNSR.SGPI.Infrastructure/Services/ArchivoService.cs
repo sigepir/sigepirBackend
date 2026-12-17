@@ -106,6 +106,8 @@ public sealed class ArchivoService(
                 .Where(c => c.CompromisoId == entidadId).Select(c => c.ProyectoGestion != null ? (long?)c.ProyectoGestion.UnidadOrganicaId : null).FirstOrDefaultAsync(ct),
             "PRIORIZACION" => await db.Priorizaciones.AsNoTracking()
                 .Where(p => p.PriorizacionId == entidadId).Select(p => p.ProyectoGestion != null ? (long?)p.ProyectoGestion.UnidadOrganicaId : null).FirstOrDefaultAsync(ct),
+            "DESTRABE" or "OBRA_PARALIZADA" => await db.DestrabeFichas.AsNoTracking()
+                .Where(d => d.DestrabeFichaId == entidadId).Select(d => d.ProyectoGestion != null ? (long?)d.ProyectoGestion.UnidadOrganicaId : null).FirstOrDefaultAsync(ct),
             _ => null
         };
 

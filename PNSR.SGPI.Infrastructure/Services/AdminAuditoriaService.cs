@@ -51,7 +51,8 @@ public sealed class AdminAuditoriaService(
                 u.UsuarioId, u.Correo, u.NombreCompleto, u.Cargo,
                 u.UnidadOrganica != null ? u.UnidadOrganica.Codigo : string.Empty,
                 u.Subunidad, u.EsValidador, u.Activo,
-                u.UsuarioRoles.Where(ur => ur.Activo && ur.Rol != null).Select(ur => ur.Rol!.Codigo).ToList()))
+                u.UsuarioRoles.Where(ur => ur.Activo && ur.Rol != null).Select(ur => ur.Rol!.Codigo).ToList(),
+                u.EsCoordinador))
             .ToListAsync(ct);
 
     public async Task<UsuarioAdminDto> UpsertUsuarioAsync(UsuarioAdminUpsertRequest request, CancellationToken ct = default)
@@ -90,8 +91,9 @@ public sealed class AdminAuditoriaService(
                 user.NombreCompleto = request.NombreCompleto.Trim();
                 user.Cargo = request.Cargo.Trim();
                 user.UnidadOrganicaId = uo.UnidadOrganicaId;
-                user.Subunidad = request.Subunidad;
+                user.Subunidad = string.IsNullOrWhiteSpace(request.Subunidad) ? null : request.Subunidad.Trim();
                 user.EsValidador = request.EsValidador;
+                user.EsCoordinador = request.EsCoordinador;
                 user.Activo = request.Activo;
                 if (!string.IsNullOrWhiteSpace(request.ClaveInicial))
                     user.HashContrasena = identityProvider.HashPassword(request.ClaveInicial);
@@ -113,8 +115,9 @@ public sealed class AdminAuditoriaService(
                     NombreCompleto = request.NombreCompleto.Trim(),
                     Cargo = request.Cargo.Trim(),
                     UnidadOrganicaId = uo.UnidadOrganicaId,
-                    Subunidad = request.Subunidad,
+                    Subunidad = string.IsNullOrWhiteSpace(request.Subunidad) ? null : request.Subunidad.Trim(),
                     EsValidador = request.EsValidador,
+                    EsCoordinador = request.EsCoordinador,
                     Activo = request.Activo,
                     HashContrasena = !string.IsNullOrWhiteSpace(request.ClaveInicial)
                         ? identityProvider.HashPassword(request.ClaveInicial)
@@ -187,7 +190,7 @@ public sealed class AdminAuditoriaService(
             await tx.CommitAsync(ct);
         });
 
-        return new UsuarioAdminDto(user!.UsuarioId, user.Correo, user.NombreCompleto, user.Cargo, uo.Codigo, user.Subunidad, user.EsValidador, user.Activo, roles.Select(r => r.Codigo).ToList());
+        return new UsuarioAdminDto(user!.UsuarioId, user.Correo, user.NombreCompleto, user.Cargo, uo.Codigo, user.Subunidad, user.EsValidador, user.Activo, roles.Select(r => r.Codigo).ToList(), user.EsCoordinador);
     }
 
     public async Task<UsuarioAdminDto> SetUsuarioActivoAsync(long id, bool activo, CancellationToken ct = default)
@@ -225,7 +228,8 @@ public sealed class AdminAuditoriaService(
         return new UsuarioAdminDto(
             user.UsuarioId, user.Correo, user.NombreCompleto, user.Cargo,
             user.UnidadOrganica?.Codigo ?? string.Empty, user.Subunidad, user.EsValidador, user.Activo,
-            user.UsuarioRoles.Where(ur => ur.Activo && ur.Rol != null).Select(ur => ur.Rol!.Codigo).ToList());
+            user.UsuarioRoles.Where(ur => ur.Activo && ur.Rol != null).Select(ur => ur.Rol!.Codigo).ToList(),
+            user.EsCoordinador);
     }
 
     public async Task<IReadOnlyList<RolAdminDto>> GetRolesAsync(CancellationToken ct = default)

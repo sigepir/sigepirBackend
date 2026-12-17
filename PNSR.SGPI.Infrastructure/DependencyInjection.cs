@@ -14,6 +14,7 @@ using PNSR.SGPI.Application.Validators;
 using PNSR.SGPI.Domain.Services;
 using PNSR.SGPI.Infrastructure.Configuration;
 using PNSR.SGPI.Infrastructure.ExternalServices;
+using PNSR.SGPI.Infrastructure.ExternalServices.Email;
 using PNSR.SGPI.Infrastructure.ExternalServices.Ssp;
 using PNSR.SGPI.Infrastructure.Persistence;
 using PNSR.SGPI.Infrastructure.Persistence.Interceptors;
@@ -40,7 +41,7 @@ public static class DependencyInjection
         // 2. FluentValidation (capa Application)
         services.AddValidatorsFromAssemblyContaining<LoginRequestValidator>();
 
-        // 3. Interceptores MVCS + DbContext SQL Server (BD_SSCPI)
+        // 3. Interceptores MVCS + DbContext SQL Server (BD_SIGEPIR)
         services.AddScoped<SoftDeleteSaveChangesInterceptor>();
         services.AddScoped<AuditFieldsSaveChangesInterceptor>();
         services.AddScoped<AuditEventSaveChangesInterceptor>();
@@ -109,7 +110,7 @@ public static class DependencyInjection
                         ? c?.ToString() : context.HttpContext.TraceIdentifier;
                     var problem = new ProblemDetails
                     {
-                        Type = "https://sscpi.pnsr.gob.pe/errors/unauthorized",
+                        Type = "https://sigepir.pnsr.gob.pe/errors/unauthorized",
                         Title = "No autorizado",
                         Status = StatusCodes.Status401Unauthorized,
                         Detail = "Token de autenticación ausente, inválido o expirado.",
@@ -127,7 +128,7 @@ public static class DependencyInjection
                         ? c?.ToString() : context.HttpContext.TraceIdentifier;
                     var problem = new ProblemDetails
                     {
-                        Type = "https://sscpi.pnsr.gob.pe/errors/forbidden",
+                        Type = "https://sigepir.pnsr.gob.pe/errors/forbidden",
                         Title = "Acceso denegado",
                         Status = StatusCodes.Status403Forbidden,
                         Detail = "No cuenta con permisos suficientes para ejecutar esta operación.",
@@ -177,7 +178,7 @@ public static class DependencyInjection
             c.DefaultRequestHeaders.Add("X-Requested-With", "XMLHttpRequest");
             c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
             c.DefaultRequestHeaders.Referrer = new Uri("https://ofi5.mef.gob.pe/ssi/");
-            c.Timeout = TimeSpan.FromSeconds(15);
+            c.Timeout = TimeSpan.FromSeconds(45);
         });
         services.AddHttpClient("SspMvcsClient", c =>
         {
@@ -192,15 +193,42 @@ public static class DependencyInjection
         services.AddScoped<IMefPublicDataClient, MefPublicDataClient>();
         services.AddScoped<IInviertePeClient, InviertePeClient>();
         services.AddScoped<ISeaceClient, SeaceOcdsClient>();
+        services.AddScoped<ICurvaSOficialClient, CurvaSOficialAdapter>();
+        services.AddScoped<IValorizacionesExternasClient, SspValorizacionesAdapter>();
+        services.AddScoped<IDestrabeFuenteExterna, DestrabeFuenteExternaAdapter>();
+        services.Configure<OgeiDataViewsOptions>(configuration.GetSection(OgeiDataViewsOptions.SectionName));
+        services.AddScoped<OgeiSqlViewsClient>();
+        services.AddScoped<ISiafOgeiViewClient>(sp => sp.GetRequiredService<OgeiSqlViewsClient>());
+        services.AddScoped<ISigaOgeiViewClient>(sp => sp.GetRequiredService<OgeiSqlViewsClient>());
         services.AddScoped<IPnsrMonitoreoService, PnsrMonitoreoService>();
 
-        var storageProvider = configuration["FileStorage:Provider"] ?? "LOCAL_DEV";
+        services.Configure<FileStorageOptions>(configuration.GetSection(FileStorageOptions.SectionName));
+        var fileStorageOptions = configuration.GetSection(FileStorageOptions.SectionName).Get<FileStorageOptions>() ?? new FileStorageOptions();
+        services.AddHttpClient("GoogleDriveClient", c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(Math.Clamp(fileStorageOptions.GoogleDrive.TimeoutSeconds, 15, 300));
+        });
+
+        var storageProvider = fileStorageOptions.Provider ?? "LOCAL_DEV";
         if (storageProvider.Equals("GOOGLE_DRIVE", StringComparison.OrdinalIgnoreCase))
             services.AddSingleton<IFileStorage, GoogleDriveFileStorage>();
         else
             services.AddSingleton<IFileStorage, LocalDevFileStorage>();
 
+        services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));
+        var aiOpts = configuration.GetSection(AiOptions.SectionName).Get<AiOptions>() ?? new AiOptions();
+        services.AddHttpClient("AiAdvisorClient", c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(Math.Clamp(aiOpts.TimeoutSeconds, 5, 90));
+        });
+        services.AddScoped<IAiProjectAdvisorClient, AiProjectAdvisorClient>();
+
         services.AddSingleton<IDocumentGenerator, DocumentGenerator>();
+
+        // 6.1 Correo electrónico institucional MVCS/PNSR y plantillas HTML
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        services.AddSingleton<IMvcsEmailTemplateBuilder, MvcsEmailTemplateBuilder>();
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         // 7. Servicios de aplicación respaldados por EF Core
         services.AddScoped<IParameterCache, ParameterCacheService>();
@@ -221,10 +249,12 @@ public static class DependencyInjection
         services.AddScoped<IPriorizadoService, PriorizadoService>();
 
         services.AddScoped<IAlertaService, AlertaService>();
+        services.AddScoped<INotificacionService, NotificacionService>();
         services.AddScoped<IReporteService, ReporteService>();
         services.AddScoped<IArchivoService, ArchivoService>();
         services.AddScoped<ISincronizacionService, SincronizacionService>();
         services.AddScoped<IAdminAuditoriaService, AdminAuditoriaService>();
+        services.AddScoped<IEquipoDestrabeService, EquipoDestrabeService>();
 
         // 8. Integración oficial API Monitoreo SSP-MVCS (tipos 1..10, token thread-safe y sincronización paginada)
         services.AddSspMonitoreoIntegration(configuration);

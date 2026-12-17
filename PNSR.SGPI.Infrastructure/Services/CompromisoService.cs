@@ -20,6 +20,7 @@ public sealed class CompromisoService(
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
         var compQuery = db.Compromisos.AsNoTracking()
             .Include(c => c.ProyectoGestion!).ThenInclude(pg => pg.UnidadOrganica)
+            .Include(c => c.Usuario)
             .Include(c => c.Evidencias)
             .AsQueryable();
 
@@ -39,7 +40,8 @@ public sealed class CompromisoService(
                 c.ProyectoGestion != null ? (c.ProyectoGestion.NombreCorto ?? c.ProyectoGestion.Cui) : string.Empty,
                 c.ProyectoGestion != null && c.ProyectoGestion.UnidadOrganica != null ? c.ProyectoGestion.UnidadOrganica.Codigo : string.Empty,
                 c.Problema, c.Decision, c.ResponsableTexto, c.FechaCompromiso, c.EstadoCompromiso, c.FechaRegistro,
-                c.Evidencias.Select(e => e.ArchivoId).ToList(), c.VersionRegistro, c.TipoCompromiso))
+                c.Evidencias.Select(e => e.ArchivoId).ToList(), c.VersionRegistro, c.TipoCompromiso,
+                c.Usuario != null ? c.Usuario.NombreCompleto : null))
             .ToListAsync(ct);
 
         return new CompromisosBandejaResponse(

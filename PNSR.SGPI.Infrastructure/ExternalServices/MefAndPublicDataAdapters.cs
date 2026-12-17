@@ -1,6 +1,10 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.IO.Compression;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using PNSR.SGPI.Application.Interfaces;
@@ -71,7 +75,129 @@ public sealed class MefPublicDataClient(
             }
         }
 
+        if (results.Count == 0)
+        {
+            await FetchFromInvierteSsiAsync(cuiSet, anio, today, results, ct);
+        }
+
         return results;
+    }
+
+    /// <summary>
+    /// Consulta directa en paralelo controlado al servicio oficial SSI de Invierte.pe
+    /// (`POST invierteWS/Dashboard/traeDevengSSI`, tipo=DEV2 para anual y tipo=MES para mensual):
+    /// - Presupuesto anual (Mes=0): MTO_PIA, MTO_PIM, MTO_CERT, MTO_COMPROM, MTO_DEVEN, MTO_GIRADO.
+    /// - Serie mensual (Mes=1..12): MTO_DEVEN por COD_MES para tendencia mensual del Dashboard.
+    /// </summary>
+    private async Task FetchFromInvierteSsiAsync(
+        HashSet<string> cuiSet,
+        short anio,
+        DateOnly today,
+        List<MefPresupuestoPayload> destination,
+        CancellationToken ct)
+    {
+        var client = httpClientFactory.CreateClient("InvierteSsiWsClient");
+        var bag = new ConcurrentBag<MefPresupuestoPayload>();
+        var anioStr = anio.ToString(CultureInfo.InvariantCulture);
+        using var gate = new SemaphoreSlim(6, 6);
+
+        var tasks = cuiSet.Select(async cui =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                decimal pimAnio = 0m;
+
+                // 1. Acumulado anual SIAF (tipo=DEV2)
+                using (var form = new FormUrlEncodedContent([
+                    new KeyValuePair<string, string>("id", cui),
+                    new KeyValuePair<string, string>("tipo", "DEV2")
+                ]))
+                using (var resp = await client.PostAsync("Dashboard/traeDevengSSI", form, ct))
+                {
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        var raw = await resp.Content.ReadAsStringAsync(ct);
+                        if (!string.IsNullOrWhiteSpace(raw) && raw.Length > 2)
+                        {
+                            using var doc = JsonDocument.Parse(raw);
+                            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                            {
+                                JsonElement? targetRow = null;
+                                foreach (var row in doc.RootElement.EnumerateArray())
+                                {
+                                    var rowAnio = ReadString(row, "NUM_ANIO");
+                                    if (string.Equals(rowAnio, anioStr, StringComparison.Ordinal))
+                                    {
+                                        targetRow = row;
+                                        break;
+                                    }
+                                }
+
+                                if (targetRow.HasValue)
+                                {
+                                    var r = targetRow.Value;
+                                    var pia = ReadDecimal(r, "MTO_PIA");
+                                    var pim = ReadDecimal(r, "MTO_PIM");
+                                    var cert = ReadDecimal(r, "MTO_CERT");
+                                    var comp = ReadDecimal(r, "MTO_COMPROM");
+                                    var dev = ReadDecimal(r, "MTO_DEVEN");
+                                    var gir = ReadDecimal(r, "MTO_GIRADO");
+                                    pimAnio = pim;
+
+                                    bag.Add(new MefPresupuestoPayload(cui, anio, 0, pia, pim, cert, comp, dev, gir, "ACTIVO", today));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Serie mensual (tipo=MES)
+                using (var formMes = new FormUrlEncodedContent([
+                    new KeyValuePair<string, string>("id", cui),
+                    new KeyValuePair<string, string>("tipo", "MES")
+                ]))
+                using (var respMes = await client.PostAsync("Dashboard/traeDevengSSI", formMes, ct))
+                {
+                    if (respMes.IsSuccessStatusCode)
+                    {
+                        var rawMes = await respMes.Content.ReadAsStringAsync(ct);
+                        if (!string.IsNullOrWhiteSpace(rawMes) && rawMes.Length > 2)
+                        {
+                            using var docMes = JsonDocument.Parse(rawMes);
+                            if (docMes.RootElement.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var row in docMes.RootElement.EnumerateArray())
+                                {
+                                    var rowAnio = ReadString(row, "NUM_ANIO");
+                                    if (!string.Equals(rowAnio, anioStr, StringComparison.Ordinal)) continue;
+                                    var mesInt = (int)ReadDecimal(row, "COD_MES");
+                                    if (mesInt is < 1 or > 12) continue;
+
+                                    var devMes = ReadDecimal(row, "MTO_DEVEN");
+                                    if (devMes > 0m)
+                                    {
+                                        bag.Add(new MefPresupuestoPayload(cui, anio, (short)mesInt, 0m, pimAnio, 0m, 0m, devMes, 0m, "ACTIVO", today));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Error consultando SSI InvierteWS (traeDevengSSI) para CUI {Cui}", cui);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+
+        await Task.WhenAll(tasks);
+        destination.AddRange(bag);
     }
 
     /// <summary>
@@ -221,9 +347,9 @@ public sealed class InviertePeClient(
 }
 
 /// <summary>
-/// Cliente público de Contrataciones Abiertas OECE / SEACE (OCDS).
+/// Cliente público de Contrataciones Abiertas OECE / SEACE (OCDS + importador batch CSV/JSON/ZIP oficial).
 /// </summary>
-public sealed class SeaceOcdsClient(
+public sealed partial class SeaceOcdsClient(
     IHttpClientFactory httpClientFactory,
     ILogger<SeaceOcdsClient> logger) : ISeaceClient
 {
@@ -244,4 +370,290 @@ public sealed class SeaceOcdsClient(
             return [];
         }
     }
+
+    /// <summary>
+    /// Procesa archivos masivos oficiales descargados de Contrataciones Abiertas OECE / SEACE
+    /// en formato ZIP (conteniendo CSV o JSON OCDS 1.1), JSON OCDS o CSV plano, filtrando únicamente
+    /// los procesos/contratos correspondientes a los CUIs vigentes en SIGEPIR.
+    /// </summary>
+    public async Task<IReadOnlyList<SeaceContratoPayload>> ParseOeceBulkAsync(
+        Stream fileStream,
+        string? fileName,
+        IReadOnlySet<string> targetCuis,
+        CancellationToken ct = default)
+    {
+        if (targetCuis.Count == 0) return [];
+
+        using var ms = new MemoryStream();
+        await fileStream.CopyToAsync(ms, ct);
+        var bytes = ms.ToArray();
+        if (bytes.Length == 0) return [];
+
+        var ext = Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant();
+        var isZip = ext == ".zip" || (bytes.Length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04);
+        var results = new List<SeaceContratoPayload>();
+
+        if (isZip)
+        {
+            using var zipStream = new MemoryStream(bytes);
+            using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read);
+            foreach (var entry in archive.Entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                var entryExt = Path.GetExtension(entry.Name).ToLowerInvariant();
+                if (entryExt is not (".csv" or ".json")) continue;
+
+                await using var entryStream = entry.Open();
+                if (entryExt == ".json")
+                    await ParseOcdsJsonStreamAsync(entryStream, targetCuis, results, ct);
+                else
+                    await ParseOeceCsvStreamAsync(entryStream, targetCuis, results, ct);
+            }
+            return results;
+        }
+
+        using var contentStream = new MemoryStream(bytes);
+        var looksJson = ext == ".json" || FirstNonWhitespaceByte(bytes) is (byte)'{' or (byte)'[';
+        if (looksJson)
+            await ParseOcdsJsonStreamAsync(contentStream, targetCuis, results, ct);
+        else
+            await ParseOeceCsvStreamAsync(contentStream, targetCuis, results, ct);
+
+        return results;
+    }
+
+    private static async Task ParseOcdsJsonStreamAsync(
+        Stream jsonStream,
+        IReadOnlySet<string> targetCuis,
+        List<SeaceContratoPayload> destination,
+        CancellationToken ct)
+    {
+        using var doc = await JsonDocument.ParseAsync(jsonStream, cancellationToken: ct);
+        var root = doc.RootElement;
+
+        IEnumerable<JsonElement> items = root.ValueKind switch
+        {
+            JsonValueKind.Array => root.EnumerateArray(),
+            JsonValueKind.Object when root.TryGetProperty("records", out var recs) && recs.ValueKind == JsonValueKind.Array => recs.EnumerateArray(),
+            JsonValueKind.Object when root.TryGetProperty("releases", out var rels) && rels.ValueKind == JsonValueKind.Array => rels.EnumerateArray(),
+            _ => []
+        };
+
+        foreach (var item in items)
+        {
+            ct.ThrowIfCancellationRequested();
+            var release = item.ValueKind == JsonValueKind.Object && item.TryGetProperty("compiledRelease", out var cr)
+                ? cr
+                : item;
+            if (release.ValueKind != JsonValueKind.Object) continue;
+
+            var tender = release.TryGetProperty("tender", out var t) && t.ValueKind == JsonValueKind.Object ? t : default;
+            var planning = release.TryGetProperty("planning", out var pl) && pl.ValueKind == JsonValueKind.Object ? pl : default;
+            var title = tender.ValueKind == JsonValueKind.Object ? MefPublicDataClient.ReadString(tender, "title") : null;
+            var desc = tender.ValueKind == JsonValueKind.Object ? MefPublicDataClient.ReadString(tender, "description") : null;
+            var projectId = planning.ValueKind == JsonValueKind.Object && planning.TryGetProperty("budget", out var b) && b.ValueKind == JsonValueKind.Object
+                ? MefPublicDataClient.ReadString(b, "projectID")
+                : null;
+
+            var cui = ExtractMatchingCui(targetCuis, projectId, title, desc);
+            if (cui is null) continue;
+
+            var estadoProceso = tender.ValueKind == JsonValueKind.Object ? MefPublicDataClient.ReadString(tender, "status") : null;
+            var fechaConv = tender.ValueKind == JsonValueKind.Object && tender.TryGetProperty("tenderPeriod", out var tp) && tp.ValueKind == JsonValueKind.Object
+                ? ParseDateOnly(MefPublicDataClient.ReadString(tp, "startDate"))
+                : null;
+
+            DateOnly? fechaBuenaPro = null;
+            string ejecutor = string.Empty;
+            string? ruc = null;
+            decimal monto = 0m;
+
+            if (release.TryGetProperty("awards", out var awards) && awards.ValueKind == JsonValueKind.Array && awards.GetArrayLength() > 0)
+            {
+                var aw = awards[0];
+                fechaBuenaPro = ParseDateOnly(MefPublicDataClient.ReadString(aw, "date"));
+                if (aw.TryGetProperty("value", out var av) && av.ValueKind == JsonValueKind.Object)
+                    monto = MefPublicDataClient.ReadDecimal(av, "amount");
+                if (aw.TryGetProperty("suppliers", out var sups) && sups.ValueKind == JsonValueKind.Array && sups.GetArrayLength() > 0)
+                {
+                    ejecutor = MefPublicDataClient.ReadString(sups[0], "name") ?? string.Empty;
+                    ruc = MefPublicDataClient.ReadString(sups[0], "id")?.Replace("PE-RUC-", string.Empty);
+                }
+            }
+
+            string codigoContrato = MefPublicDataClient.ReadString(release, "ocid") ?? title ?? "SEACE";
+            DateOnly? fIni = null;
+            DateOnly? fFin = null;
+            if (release.TryGetProperty("contracts", out var contracts) && contracts.ValueKind == JsonValueKind.Array && contracts.GetArrayLength() > 0)
+            {
+                var c0 = contracts[0];
+                codigoContrato = MefPublicDataClient.ReadString(c0, "id") ?? codigoContrato;
+                if (c0.TryGetProperty("value", out var cv) && cv.ValueKind == JsonValueKind.Object && monto == 0m)
+                    monto = MefPublicDataClient.ReadDecimal(cv, "amount");
+                if (c0.TryGetProperty("period", out var cp) && cp.ValueKind == JsonValueKind.Object)
+                {
+                    fIni = ParseDateOnly(MefPublicDataClient.ReadString(cp, "startDate"));
+                    fFin = ParseDateOnly(MefPublicDataClient.ReadString(cp, "endDate"));
+                }
+            }
+
+            destination.Add(new SeaceContratoPayload(
+                Cui: cui,
+                CodigoContrato: codigoContrato,
+                Ejecutor: ejecutor,
+                RucEjecutor: ruc,
+                MontoContratado: monto,
+                FechaInicio: fIni,
+                FechaTermino: fFin,
+                Nomenclatura: title,
+                EstadoProceso: estadoProceso ?? "REGISTRADO",
+                FechaConvocatoria: fechaConv,
+                FechaBuenaPro: fechaBuenaPro,
+                UrlProceso: null));
+        }
+    }
+
+    private static async Task ParseOeceCsvStreamAsync(
+        Stream csvStream,
+        IReadOnlySet<string> targetCuis,
+        List<SeaceContratoPayload> destination,
+        CancellationToken ct)
+    {
+        using var reader = new StreamReader(csvStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        var headerLine = await reader.ReadLineAsync(ct);
+        if (string.IsNullOrWhiteSpace(headerLine)) return;
+
+        var sep = headerLine.Contains(';') && !headerLine.Contains(',') ? ';' : ',';
+        var headers = SplitCsvLine(headerLine, sep)
+            .Select((h, idx) => (Key: h.Trim().Trim('"').ToUpperInvariant(), Index: idx))
+            .GroupBy(x => x.Key)
+            .ToDictionary(g => g.Key, g => g.First().Index);
+
+        int Col(params string[] names)
+        {
+            foreach (var n in names)
+                if (headers.TryGetValue(n, out var idx)) return idx;
+            return -1;
+        }
+
+        var idxCui = Col("CUI", "CODIGO_UNICO", "COD_UNICO", "PROJECT_ID", "CODIGOPROYECTO");
+        var idxNom = Col("NOMENCLATURA", "PROCESO", "TENDER_TITLE", "DESCRIPCION_PROCESO");
+        var idxDesc = Col("DESCRIPCION", "OBJETO", "TENDER_DESCRIPTION", "DESCRIPCION_ITEM");
+        var idxContrato = Col("NUM_CONTRATO", "CODIGO_CONTRATO", "NRO_CONTRATO", "OCID", "CONTRACT_ID");
+        var idxProv = Col("PROVEEDOR", "CONTRATISTA", "EJECUTOR", "POSTOR_GANADOR", "SUPPLIER_NAME");
+        var idxRuc = Col("RUC", "RUC_PROVEEDOR", "RUC_CONTRATISTA", "SUPPLIER_ID");
+        var idxMonto = Col("MONTO_CONTRATADO", "MONTO_ADJUDICADO", "MONTO", "CONTRACT_VALUE", "MONTO_REFERENCIAL");
+        var idxEstado = Col("ESTADO_PROCESO", "ESTADO", "ESTADO_ITEM", "TENDER_STATUS");
+        var idxFConv = Col("FECHA_CONVOCATORIA", "FEC_CONVOCATORIA", "TENDER_START_DATE");
+        var idxFBuenaPro = Col("FECHA_BUENA_PRO", "FEC_BUENA_PRO", "AWARD_DATE");
+        var idxFIni = Col("FECHA_INICIO", "FEC_INICIO", "FECHA_SUSCRIPCION", "CONTRACT_START_DATE");
+        var idxFFin = Col("FECHA_FIN", "FEC_FIN", "FECHA_TERMINO", "CONTRACT_END_DATE");
+        var idxUrl = Col("URL", "URL_PROCESO", "ENLACE");
+
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            var cols = SplitCsvLine(line, sep);
+            string? Get(int i) => i >= 0 && i < cols.Count ? cols[i].Trim().Trim('"') : null;
+
+            var cui = ExtractMatchingCui(targetCuis, Get(idxCui), Get(idxNom), Get(idxDesc));
+            if (cui is null) continue;
+
+            decimal.TryParse(Get(idxMonto), NumberStyles.Number, CultureInfo.InvariantCulture, out var monto);
+            var nom = Get(idxNom);
+            var contrato = Get(idxContrato) ?? nom ?? "SEACE";
+
+            destination.Add(new SeaceContratoPayload(
+                Cui: cui,
+                CodigoContrato: contrato,
+                Ejecutor: Get(idxProv) ?? string.Empty,
+                RucEjecutor: Get(idxRuc),
+                MontoContratado: monto,
+                FechaInicio: ParseDateOnly(Get(idxFIni)),
+                FechaTermino: ParseDateOnly(Get(idxFFin)),
+                Nomenclatura: nom,
+                EstadoProceso: Get(idxEstado) ?? "REGISTRADO",
+                FechaConvocatoria: ParseDateOnly(Get(idxFConv)),
+                FechaBuenaPro: ParseDateOnly(Get(idxFBuenaPro)),
+                UrlProceso: Get(idxUrl)));
+        }
+    }
+
+    private static string? ExtractMatchingCui(IReadOnlySet<string> targetCuis, params string?[] candidates)
+    {
+        foreach (var raw in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var trimmed = raw.Trim();
+            if (targetCuis.Contains(trimmed)) return trimmed;
+
+            foreach (Match m in CuiSevenDigitsRegex().Matches(trimmed))
+            {
+                if (targetCuis.Contains(m.Value))
+                    return m.Value;
+            }
+        }
+        return null;
+    }
+
+    private static DateOnly? ParseDateOnly(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (DateOnly.TryParse(raw.Length >= 10 ? raw[..10] : raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+            return d;
+        if (DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto))
+            return DateOnly.FromDateTime(dto.UtcDateTime);
+        return null;
+    }
+
+    private static byte FirstNonWhitespaceByte(byte[] bytes)
+    {
+        foreach (var b in bytes)
+        {
+            if (b is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or 0xEF or 0xBB or 0xBF))
+                return b;
+        }
+        return 0;
+    }
+
+    private static List<string> SplitCsvLine(string line, char sep)
+    {
+        var result = new List<string>();
+        var current = new StringBuilder();
+        var inQuotes = false;
+
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (ch == '"')
+            {
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    current.Append('"');
+                    i++;
+                }
+                else
+                {
+                    inQuotes = !inQuotes;
+                }
+            }
+            else if (ch == sep && !inQuotes)
+            {
+                result.Add(current.ToString());
+                current.Clear();
+            }
+            else
+            {
+                current.Append(ch);
+            }
+        }
+
+        result.Add(current.ToString());
+        return result;
+    }
+
+    [GeneratedRegex(@"\b2\d{6}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex CuiSevenDigitsRegex();
 }

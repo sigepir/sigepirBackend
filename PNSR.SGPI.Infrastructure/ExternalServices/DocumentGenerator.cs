@@ -208,7 +208,7 @@ public sealed class DocumentGenerator : IDocumentGenerator
             sb.AppendLine($"0 {N(pageH - 57)} {N(pageW)} 3 re f");
             sb.AppendLine("1 1 1 rg");
             sb.AppendLine($"BT /F2 9 Tf {N(marginX)} {N(pageH - 24)} Td ({EscapePdfWinAnsi("MINISTERIO DE VIVIENDA, CONSTRUCCIÓN Y SANEAMIENTO")}) Tj ET");
-            sb.AppendLine($"BT /F1 8 Tf {N(marginX)} {N(pageH - 38)} Td ({EscapePdfWinAnsi("Programa Nacional de Saneamiento Rural (PNSR) · SSCPI")}) Tj ET");
+            sb.AppendLine($"BT /F1 8 Tf {N(marginX)} {N(pageH - 38)} Td ({EscapePdfWinAnsi("Programa Nacional de Saneamiento Rural (PNSR) · SIGEPIR")}) Tj ET");
             pages.Add(sb);
             return sb;
         }

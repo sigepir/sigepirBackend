@@ -31,6 +31,7 @@ public sealed class PriorizadoService(
         var priorizados = await db.Priorizaciones.AsNoTracking()
             .Include(p => p.ProyectoGestion!).ThenInclude(pg => pg.UnidadOrganica)
             .Include(p => p.MetaPriorizada)
+            .Include(p => p.Usuario)
             .Where(p => p.Activo && scopedIds.Contains(p.ProyectoGestionId))
             .OrderBy(p => p.FechaMeta)
             .Select(p => new PriorizadoItemDto(
@@ -40,7 +41,8 @@ public sealed class PriorizadoService(
                 p.ProyectoGestion != null && p.ProyectoGestion.UnidadOrganica != null ? p.ProyectoGestion.UnidadOrganica.Codigo : string.Empty,
                 p.TipoPriorizacion,
                 p.MetaPriorizada != null ? p.MetaPriorizada.Descripcion : string.Empty,
-                p.FechaMeta, p.Sustento, p.FechaInicioVigencia, p.VersionRegistro))
+                p.FechaMeta, p.Sustento, p.FechaInicioVigencia, p.VersionRegistro,
+                p.Usuario != null ? p.Usuario.NombreCompleto : null))
             .ToListAsync(ct);
 
         var historial = await db.PriorizacionHistoriales.AsNoTracking()

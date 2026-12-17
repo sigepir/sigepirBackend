@@ -324,7 +324,8 @@ public sealed class IdentityAndAuthService(
             user.Subunidad,
             rolFront,
             user.EsValidador,
-            user.PreferenciaNav);
+            user.PreferenciaNav,
+            user.EsCoordinador);
 
         return new MeResponse(perfil, roleCodes, permSet, alcanceUnidades, allowedMenus, fechaCorte);
     }

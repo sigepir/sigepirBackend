@@ -1,9 +1,13 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
 using PNSR.SGPI.Domain.Entities.App;
+using PNSR.SGPI.Domain.Entities.Ext;
 using PNSR.SGPI.Domain.Services;
+using PNSR.SGPI.Infrastructure.Configuration;
 using PNSR.SGPI.Infrastructure.Persistence;
 using static PNSR.SGPI.Domain.Common.DomainExceptions;
 
@@ -17,6 +21,10 @@ public sealed class ProyectoAndSeguimientoService(
     ProjectProjectionService projectionService,
     RiskScoringService riskScoringService,
     ProgressReconciliationService reconciliationService,
+    ICurvaSOficialClient curvaSOficialClient,
+    IAiProjectAdvisorClient aiAdvisorClient,
+    IMemoryCache memoryCache,
+    IOptions<AiOptions> aiOptions,
     TimeProvider timeProvider) : IProyectoService, ISeguimientoService
 {
     public async Task<DashboardResumenDto> GetDashboardResumenAsync(
@@ -228,17 +236,64 @@ public sealed class ProyectoAndSeguimientoService(
                 g => g.Key,
                 g => (IReadOnlyList<HitoDto>)g.Select(h => new HitoDto(h.HitoId, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, h.VersionRegistro)).ToList());
 
-        var curvasByCui = (await (filterByIds
+        var curvasRaw = (await (filterByIds
                 ? db.CacheCurvaSOficiales.AsNoTracking().Where(c => cuiSet.Contains(c.Cui))
                 : db.CacheCurvaSOficiales.AsNoTracking())
-            .Select(c => new { c.Cui, c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct })
+            .Select(c => new
+            {
+                c.Cui,
+                c.FechaPunto,
+                c.ProgramadoPct,
+                c.FisicoPct,
+                c.FinancieroPct,
+                c.FechaCorte,
+                FuenteCodigo = c.Fuente != null ? c.Fuente.Codigo : null
+            })
             .OrderBy(c => c.FechaPunto)
             .ToListAsync(ct))
             .Where(c => cuiSet.Contains(c.Cui))
+            .ToList();
+
+        var curvasByCui = curvasRaw
             .GroupBy(c => c.Cui, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 g => g.Key,
                 g => (IReadOnlyList<CurvaSPuntoDto>)g.Select(c => new CurvaSPuntoDto(c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct)).ToList(),
+                StringComparer.OrdinalIgnoreCase);
+
+        var curvaMetaByCui = curvasRaw
+            .GroupBy(c => c.Cui, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(x => x.FechaCorte).Select(x => (x.FuenteCodigo, x.FechaCorte)).First(),
+                StringComparer.OrdinalIgnoreCase);
+
+        var presMetaByCui = (await (filterByIds
+                ? db.CacheMefPresupuestos.AsNoTracking().Where(m => m.Mes == 0 && cuiSet.Contains(m.Cui))
+                : db.CacheMefPresupuestos.AsNoTracking().Where(m => m.Mes == 0))
+            .Select(m => new
+            {
+                m.Cui,
+                m.Anio,
+                m.Pia,
+                m.Pim,
+                m.Certificado,
+                m.Comprometido,
+                m.Devengado,
+                m.Girado,
+                m.FechaCorte,
+                FuenteCodigo = m.Fuente != null ? m.Fuente.Codigo : null
+            })
+            .ToListAsync(ct))
+            .Where(m => cuiSet.Contains(m.Cui))
+            .GroupBy(m => m.Cui, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(m => m.Anio)
+                    .ThenByDescending(m => m.FuenteCodigo == "SIAF_OGEI" ? 3 : m.FuenteCodigo == "SSI_MEF" ? 2 : 1)
+                    .ThenByDescending(m => (m.Certificado > 0m || m.Comprometido > 0m || m.Girado > 0m) ? 1 : 0)
+                    .ThenByDescending(m => m.FechaCorte)
+                    .First(),
                 StringComparer.OrdinalIgnoreCase);
 
         var umbral = await db.UmbralesRiesgo.AsNoTracking()
@@ -282,6 +337,22 @@ public sealed class ProyectoAndSeguimientoService(
             .Where(id => ids.Contains(id))
             .ToHashSet();
 
+        var pgExtra = (await (filterByIds
+                ? db.ProyectoGestiones.AsNoTracking().Where(x => ids.Contains(x.ProyectoGestionId))
+                : db.ProyectoGestiones.AsNoTracking())
+            .Select(x => new { x.ProyectoGestionId, x.UsuarioIdValidador, x.SubunidadCodigo, x.EsSaldoObra })
+            .ToListAsync(ct))
+            .Where(x => ids.Contains(x.ProyectoGestionId))
+            .ToDictionary(x => x.ProyectoGestionId);
+
+        var destrabeByPry = (await (filterByIds
+                ? db.DestrabeFichas.AsNoTracking().Where(d => ids.Contains(d.ProyectoGestionId))
+                : db.DestrabeFichas.AsNoTracking())
+            .Select(d => new { d.ProyectoGestionId, d.EstadoObra })
+            .ToListAsync(ct))
+            .Where(d => ids.Contains(d.ProyectoGestionId))
+            .ToDictionary(d => d.ProyectoGestionId, d => d.EstadoObra);
+
         var mapped = proyectos.Select(p =>
         {
             var pRisks = riesgos
@@ -290,9 +361,17 @@ public sealed class ProyectoAndSeguimientoService(
 
             var nivel = riskScoringService.EvaluateProjectRiskLevel(pRisks, umbral);
 
-            var pim = p.Pim ?? 0m;
-            var dev = p.Devengado ?? 0m;
+            var hasPresMeta = presMetaByCui.TryGetValue(p.Cui, out var presMeta);
+            var hasCurvaMeta = curvaMetaByCui.TryGetValue(p.Cui, out var curvaMeta);
+            var pim = hasPresMeta && presMeta!.Pim > 0m ? presMeta.Pim : (p.Pim ?? 0m);
+            var dev = hasPresMeta && presMeta!.Devengado > 0m ? presMeta.Devengado : (p.Devengado ?? 0m);
+            var pia = hasPresMeta && presMeta!.Pia > 0m ? presMeta.Pia : (p.Pia ?? 0m);
+            var cert = hasPresMeta && presMeta!.Certificado > 0m ? presMeta.Certificado : (p.Certificado ?? 0m);
+            var comp = hasPresMeta && presMeta!.Comprometido > 0m ? presMeta.Comprometido : (p.Comprometido ?? 0m);
             var devMes = Math.Round(dev / Math.Max(1, fechaCorte.Month), 2);
+            var mesesRestantes = Math.Max(0, 12 - fechaCorte.Month);
+            var proyFinAnio = pim > 0m ? Math.Min(pim, Math.Round(dev + (devMes * mesesRestantes), 2)) : Math.Round(dev + (devMes * mesesRestantes), 2);
+            var hasExtra = pgExtra.TryGetValue(p.ProyectoGestionId, out var extra);
             var zonaNorm = NormalizeZonaFront(p.ZonaGeografica);
             var etapaFront = NormalizeEtapaFront(p.EtapaProyectoCodigo, p.EtapaProyectoDescripcion);
             var modFront = NormalizeModalidadFront(p.ModalidadEjecucionCodigo, p.ModalidadEjecucionDescripcion);
@@ -325,13 +404,24 @@ public sealed class ProyectoAndSeguimientoService(
                 Ritmo: p.RitmoSemanal,
                 DevMes: devMes,
                 FinObra: p.FechaTerminoVigente,
-                Pia: p.Pia ?? 0m,
-                Certificado: p.Certificado ?? 0m,
-                Comprometido: p.Comprometido ?? 0m,
+                Pia: pia,
+                Certificado: cert,
+                Comprometido: comp,
                 ContratoJson: contratosByCui.GetValueOrDefault(p.Cui),
                 Asig: p.UsuarioIdResponsable?.ToString(),
                 Hitos: hitosList,
-                CurvaS: curvaList);
+                CurvaS: curvaList,
+                AsigV: hasExtra ? extra!.UsuarioIdValidador?.ToString() : null,
+                Subunidad: hasExtra ? extra!.SubunidadCodigo : null,
+                EstadoObra: destrabeByPry.GetValueOrDefault(p.ProyectoGestionId),
+                Paralizada: string.Equals(destrabeByPry.GetValueOrDefault(p.ProyectoGestionId), "Paralizada", StringComparison.OrdinalIgnoreCase)
+                    || estFront.Contains("Paralizada", StringComparison.OrdinalIgnoreCase),
+                EsSaldoObra: hasExtra && extra!.EsSaldoObra,
+                ProyeccionFinAnio: proyFinAnio,
+                FuentePresupuesto: hasPresMeta ? presMeta!.FuenteCodigo : null,
+                FechaActualizacionPresupuesto: hasPresMeta ? presMeta!.FechaCorte : null,
+                FuenteCurvaS: hasCurvaMeta ? curvaMeta.FuenteCodigo : null,
+                FechaActualizacionCurvaS: hasCurvaMeta ? curvaMeta.FechaCorte : null);
         }).ToList();
 
         if (!string.IsNullOrWhiteSpace(filter.Niv))
@@ -379,13 +469,18 @@ public sealed class ProyectoAndSeguimientoService(
         EnsureProjectAccess(pg);
 
         var presRow = await db.CacheMefPresupuestos.AsNoTracking()
+            .Include(m => m.Fuente)
             .Where(m => m.Cui == cui && m.Mes == 0)
-            .OrderByDescending(m => m.Anio).ThenByDescending(m => m.FechaCorte)
+            .OrderByDescending(m => m.Anio)
+            .ThenByDescending(m => m.Fuente != null && m.Fuente.Codigo == "SIAF_OGEI" ? 3 : m.Fuente != null && m.Fuente.Codigo == "SSI_MEF" ? 2 : 1)
+            .ThenByDescending(m => (m.Certificado > 0m || m.Comprometido > 0m || m.Girado > 0m) ? 1 : 0)
+            .ThenByDescending(m => m.FechaCorte)
             .FirstOrDefaultAsync(ct);
 
         var presDto = presRow is null ? null : new PresupuestoDto(
             presRow.Anio, presRow.Pia, presRow.Pim, presRow.Certificado, presRow.Comprometido,
-            presRow.Devengado, presRow.Girado, presRow.EstadoSsi);
+            presRow.Devengado, presRow.Girado, presRow.EstadoSsi,
+            presRow.Fuente?.Codigo, presRow.FechaCorte);
 
         var devMensual = await db.ProyeccionesFinancieras.AsNoTracking()
             .Where(pf => pf.ProyectoGestionId == pg.ProyectoGestionId && pf.Anio == anioFiscal)
@@ -397,11 +492,107 @@ public sealed class ProyectoAndSeguimientoService(
             pg.CacheSsp?.AvanceFisicoReal, pg.CacheSsp?.RitmoSemanal,
             fechaCorte, anioFiscal, umbralLlega);
 
-        var curvaS = await db.CacheCurvaSOficiales.AsNoTracking()
+        var curvaRows = await db.CacheCurvaSOficiales.AsNoTracking()
+            .Include(c => c.Fuente)
             .Where(c => c.Cui == cui)
             .OrderBy(c => c.FechaPunto)
-            .Select(c => new CurvaSPuntoDto(c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct))
             .ToListAsync(ct);
+
+        string? fuenteCurvaS = curvaRows.LastOrDefault()?.Fuente?.Codigo;
+        DateOnly? fechaActCurvaS = curvaRows.LastOrDefault()?.FechaCorte;
+
+        var curvaS = curvaRows
+            .Select(c => new CurvaSPuntoDto(c.FechaPunto, c.ProgramadoPct, c.FisicoPct, c.FinancieroPct))
+            .ToList();
+
+        var etapaFrontPre = NormalizeEtapaFront(pg.CacheSsp?.EtapaProyecto?.Codigo, pg.CacheSsp?.EtapaProyecto?.Descripcion);
+        var esEjecucionObra = etapaFrontPre.Contains("Ejecución", StringComparison.OrdinalIgnoreCase)
+            || pg.CacheSsp?.AvanceFisicoReal is not null
+            || pg.CacheSsp?.AvanceFisicoProg is not null;
+
+        // Si es ejecución de obra y aún no hay Curva S en caché, consultar SSI MEF bajo demanda y persistirla
+        if (curvaS.Count == 0 && esEjecucionObra)
+        {
+            var ssiPoints = await curvaSOficialClient.FetchCurvaSByCuiAsync(cui, ct);
+            if (ssiPoints.Count > 0)
+            {
+                var fisSsp = Math.Round(Math.Clamp(pg.CacheSsp?.AvanceFisicoReal ?? 0m, 0m, 100m), 2);
+                var progSsp = Math.Round(Math.Clamp(pg.CacheSsp?.AvanceFisicoProg ?? 0m, 0m, 100m), 2);
+                var lastIdx = ssiPoints.Count - 1;
+
+                var enrichedPoints = ssiPoints.Select((pt, idx) => new SspCurvaSPayload(
+                    pt.FechaPunto,
+                    pt.ProgramadoPct > 0m ? pt.ProgramadoPct : (idx == lastIdx ? progSsp : 0m),
+                    pt.FisicoPct > 0m ? pt.FisicoPct : (idx == lastIdx ? fisSsp : 0m),
+                    pt.FinancieroPct)).ToList();
+
+                curvaS = enrichedPoints
+                    .Select(pt => new CurvaSPuntoDto(pt.FechaPunto, pt.ProgramadoPct, pt.FisicoPct, pt.FinancieroPct))
+                    .ToList();
+                fuenteCurvaS = "SSI_MEF";
+                fechaActCurvaS = fechaCorte;
+
+                var fuenteSsi = await db.Fuentes.AsNoTracking().FirstOrDefaultAsync(f => f.Codigo == "SSI_MEF", ct);
+                if (fuenteSsi is not null)
+                {
+                    foreach (var pt in enrichedPoints)
+                    {
+                        db.CacheCurvaSOficiales.Add(new CacheCurvaSOficial
+                        {
+                            Cui = cui,
+                            FechaPunto = pt.FechaPunto,
+                            ProgramadoPct = pt.ProgramadoPct,
+                            FisicoPct = pt.FisicoPct,
+                            FinancieroPct = pt.FinancieroPct,
+                            FuenteId = fuenteSsi.FuenteId,
+                            FechaCorte = fechaCorte,
+                            HashRegistro = VerificationCodeGenerator.ComputeSha256Hex($"{cui}|{pt.FechaPunto:yyyy-MM-dd}|{pt.ProgramadoPct}|{pt.FisicoPct}|{pt.FinancieroPct}")
+                        });
+                    }
+                    try
+                    {
+                        await db.SaveChangesAsync(ct);
+                    }
+                    catch
+                    {
+                        db.ChangeTracker.Clear();
+                    }
+                }
+            }
+        }
+
+        // Respaldo real con seguimientos semanales registrados + punto vigente SSP cuando no existe cronograma F12-B en SSI
+        if (curvaS.Count == 0 && esEjecucionObra)
+        {
+            var finPctActual = presRow is not null && presRow.Pim > 0m
+                ? Math.Round(Math.Clamp(presRow.Devengado / presRow.Pim * 100m, 0m, 100m), 2)
+                : 0m;
+            var progActual = Math.Round(Math.Clamp(pg.CacheSsp?.AvanceFisicoProg ?? 0m, 0m, 100m), 2);
+            var fisActual = Math.Round(Math.Clamp(pg.CacheSsp?.AvanceFisicoReal ?? 0m, 0m, 100m), 2);
+
+            var segPoints = await db.SeguimientosSemanales.AsNoTracking()
+                .Where(s => s.ProyectoGestionId == pg.ProyectoGestionId && s.AvanceFisico != null)
+                .OrderBy(s => s.FechaCorte)
+                .Select(s => new CurvaSPuntoDto(s.FechaCorte, progActual, s.AvanceFisico!.Value, finPctActual))
+                .ToListAsync(ct);
+
+            if (segPoints.Count > 0)
+            {
+                curvaS = segPoints;
+                fuenteCurvaS = "SIGEPIR";
+                fechaActCurvaS = segPoints.Last().Fecha;
+            }
+            else if (pg.CacheSsp?.AvanceFisicoReal is not null || pg.CacheSsp?.AvanceFisicoProg is not null)
+            {
+                var fechaPunto = pg.CacheSsp.FechaCorte != default ? pg.CacheSsp.FechaCorte : fechaCorte;
+                curvaS =
+                [
+                    new CurvaSPuntoDto(fechaPunto, progActual, fisActual, finPctActual)
+                ];
+                fuenteCurvaS = "SSP";
+                fechaActCurvaS = fechaPunto;
+            }
+        }
 
         var hitos = await db.Hitos.AsNoTracking()
             .Where(h => h.ProyectoGestionId == pg.ProyectoGestionId)
@@ -411,6 +602,9 @@ public sealed class ProyectoAndSeguimientoService(
 
         var riesgosEntities = await db.Riesgos.AsNoTracking()
             .Include(r => r.EscalaProbabilidad)
+            .Include(r => r.Hito)
+            .Include(r => r.UsuarioRegistrador)
+            .Include(r => r.UsuarioValidador)
             .Include(r => r.EscalaImpacto)
             .Include(r => r.NivelRiesgo)
             .Include(r => r.EstadoRiesgo)
@@ -426,16 +620,25 @@ public sealed class ProyectoAndSeguimientoService(
             r.PuntajeCalculado, r.NivelRiesgo?.Codigo == "CRITICO" ? "CRÍTICO" : (r.NivelRiesgo?.Codigo ?? "BAJA"),
             r.Mitigable, r.EstadoRiesgo?.Descripcion ?? string.Empty, r.EstadoValidacion, r.Evento,
             r.Categorias.Where(c => c.CategoriaRiesgo != null).Select(c => c.CategoriaRiesgo!.Descripcion).ToList(),
-            r.PlanAcciones.Count(a => !a.Eliminado), r.VersionRegistro)).ToList();
+            r.PlanAcciones.Count(a => !a.Eliminado), r.VersionRegistro,
+            Hito: r.Hito?.Descripcion,
+            Resp: r.ResponsableTexto,
+            Flim: r.FechaLimite,
+            AccionesAtendidasCount: r.PlanAcciones.Count(a => !a.Eliminado && (a.EstadoAccion == "Atendida" || a.EstadoAccion == "Cumplida" || a.AvancePct >= 100)),
+            UsuarioRegistro: r.UsuarioRegistrador?.NombreCompleto,
+            ValUsuario: r.UsuarioValidador?.NombreCompleto,
+            ValFecha: r.FechaValidacion)).ToList();
 
         var compromisos = await db.Compromisos.AsNoTracking()
+            .Include(c => c.Usuario)
             .Include(c => c.Evidencias)
             .Where(c => c.ProyectoGestionId == pg.ProyectoGestionId)
             .OrderBy(c => c.FechaCompromiso)
             .Select(c => new CompromisoDto(
                 c.CompromisoId, c.Codigo, cui, pg.NombreCorto ?? cui, pg.UnidadOrganica != null ? pg.UnidadOrganica.Codigo : string.Empty,
                 c.Problema, c.Decision, c.ResponsableTexto, c.FechaCompromiso, c.EstadoCompromiso, c.FechaRegistro,
-                c.Evidencias.Select(e => e.ArchivoId).ToList(), c.VersionRegistro, c.TipoCompromiso))
+                c.Evidencias.Select(e => e.ArchivoId).ToList(), c.VersionRegistro, c.TipoCompromiso,
+                c.Usuario != null ? c.Usuario.NombreCompleto : null))
             .ToListAsync(ct);
 
         var contrastes = await db.ContrastesFuente.AsNoTracking()
@@ -474,6 +677,11 @@ public sealed class ProyectoAndSeguimientoService(
         var modFront = NormalizeModalidadFront(pg.CacheSsp?.ModalidadEjecucion?.Codigo, pg.CacheSsp?.ModalidadEjecucion?.Descripcion);
         var estFront = NormalizeEstadoFront(pg.CacheSsp?.EstadoProyecto?.Codigo, pg.CacheSsp?.EstadoProyecto?.Descripcion);
 
+        var destrabeEstado = await db.DestrabeFichas.AsNoTracking()
+            .Where(d => d.ProyectoGestionId == pg.ProyectoGestionId)
+            .Select(d => d.EstadoObra)
+            .FirstOrDefaultAsync(ct);
+
         var resumen = new ProyectoResumenDto(
             cui, pg.NombreCorto ?? pg.CacheSsp?.NombreOficial ?? cui, pg.CacheSsp?.NombreOficial ?? string.Empty,
             pg.UnidadOrganica?.Codigo ?? string.Empty, pg.TipoCartera,
@@ -504,13 +712,98 @@ public sealed class ProyectoAndSeguimientoService(
             ContratoJson: pg.CacheSsp?.ContratoJson,
             Asig: pg.UsuarioIdResponsable?.ToString(),
             Hitos: hitos,
-            CurvaS: curvaS);
+            CurvaS: curvaS,
+            AsigV: pg.UsuarioIdValidador?.ToString(),
+            Subunidad: pg.SubunidadCodigo,
+            EstadoObra: destrabeEstado,
+            Paralizada: string.Equals(destrabeEstado, "Paralizada", StringComparison.OrdinalIgnoreCase)
+                || estFront.Contains("Paralizada", StringComparison.OrdinalIgnoreCase),
+            EsSaldoObra: pg.EsSaldoObra,
+            ProyeccionFinAnio: proyeccion.DevengadoProyectadoFinAnio,
+            FuentePresupuesto: presRow?.Fuente?.Codigo,
+            FechaActualizacionPresupuesto: presRow?.FechaCorte,
+            FuenteCurvaS: fuenteCurvaS,
+            FechaActualizacionCurvaS: fechaActCurvaS);
 
         return new ProyectoFicha360Dto(
             resumen, presDto, proyeccion, lecturaIa, cpi, spi,
             pg.CacheSsp?.ContratoJson, pg.CacheSsp?.Beneficiarios, pg.CacheSsp?.Conexiones,
             pg.CacheSsp?.CostoInversion ?? 0m, pg.CacheSsp?.DeficitEstimado ?? 0m,
             pg.CacheSsp?.FechaTerminoVigente, curvaS, hitos, riesgosDtos, compromisos, contrastes);
+    }
+
+    public async Task<LecturaIaProyectoDto> GetLecturaIaAsync(string cui, bool refresh = false, CancellationToken ct = default)
+    {
+        var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
+        var cacheKey = $"sigepir:ia-lectura:{cui}:{fechaCorte:yyyy-MM-dd}";
+        if (!refresh && memoryCache.TryGetValue(cacheKey, out LecturaIaProyectoDto? cached) && cached is not null)
+            return cached;
+
+        var ficha = await GetFicha360Async(cui, ct);
+        var now = timeProvider.GetUtcNow();
+
+        LecturaIaProyectoDto result;
+        if (aiAdvisorClient.IsConfigured)
+        {
+            var ultimoSeg = await db.SeguimientosSemanales.AsNoTracking()
+                .Where(s => s.ProyectoGestion != null && s.ProyectoGestion.Cui == cui)
+                .OrderByDescending(s => s.FechaCorte)
+                .Select(s => s.DetalleSituacional)
+                .FirstOrDefaultAsync(ct);
+
+            var hitosVenc = ficha.Hitos
+                .Where(h => h.Estado != "Cumplido" && !h.FechaReal.HasValue && h.FechaProgramada < fechaCorte)
+                .Select(h => $"{h.Codigo}: {h.Descripcion} (prog. {h.FechaProgramada:dd/MM/yyyy})")
+                .ToList();
+
+            var riesgosAct = ficha.Riesgos
+                .Where(r => riskScoringService.IsActiveRisk(r.Estado))
+                .Select(r => $"[{r.Nivel}] {r.Codigo}: {r.Evento}")
+                .ToList();
+
+            var ctx = new AiProjectContext(
+                Cui: ficha.Resumen.Cui,
+                Nombre: ficha.Resumen.Nombre,
+                UnidadOrganica: ficha.Resumen.Uo,
+                Etapa: ficha.Resumen.Etapa,
+                Estado: ficha.Resumen.Estado,
+                Ubicacion: $"{ficha.Resumen.Dist}, {ficha.Resumen.Prov}, {ficha.Resumen.Dep}",
+                Pim: ficha.Resumen.Pim,
+                Devengado: ficha.Resumen.Dev,
+                AvanceFisicoReal: ficha.Resumen.Fis,
+                AvanceFisicoProg: ficha.Resumen.Prog,
+                RitmoSemanal: ficha.Resumen.Ritmo,
+                CulminaAnio: ficha.Resumen.Culm,
+                LlegaMetaAnio: ficha.Proyeccion.LlegaAMeta == true,
+                AvanceProyectadoFinAnio: ficha.Proyeccion.FisicoProyectadoFinAnio,
+                DevengadoProyectadoPct: ficha.Proyeccion.DevengadoProyectadoPct,
+                HitosVencidos: hitosVenc,
+                RiesgosActivos: riesgosAct,
+                EstadoSituacionalSsp: null,
+                UltimoSeguimiento: ultimoSeg,
+                FechaCorte: fechaCorte);
+
+            var aiRes = await aiAdvisorClient.GenerateProjectReadingAsync(ctx, ct);
+            if (aiRes is not null)
+            {
+                result = new LecturaIaProyectoDto(
+                    cui, aiRes.Texto, aiRes.Acciones, aiRes.Motor, aiRes.Modelo, true, aiRes.GeneradoEn);
+            }
+            else
+            {
+                result = new LecturaIaProyectoDto(
+                    cui, ficha.LecturaIa.Resumen, ficha.LecturaIa.AccionesSugeridas, "REGLAS", "SIGEPIR-Reglas", false, now);
+            }
+        }
+        else
+        {
+            result = new LecturaIaProyectoDto(
+                cui, ficha.LecturaIa.Resumen, ficha.LecturaIa.AccionesSugeridas, "REGLAS", "SIGEPIR-Reglas", false, now);
+        }
+
+        var ttl = TimeSpan.FromMinutes(Math.Clamp(aiOptions.Value.CacheMinutes, 5, 480));
+        memoryCache.Set(cacheKey, result, ttl);
+        return result;
     }
 
     public async Task<HitoDto> ReprogramarHitoAsync(
@@ -608,8 +901,15 @@ public sealed class ProyectoAndSeguimientoService(
         var filterByIds = ids.Count <= 200;
 
         var segs = (await (filterByIds
-                ? db.SeguimientosSemanales.AsNoTracking().Where(s => ids.Contains(s.ProyectoGestionId))
-                : db.SeguimientosSemanales.AsNoTracking())
+                ? db.SeguimientosSemanales.AsNoTracking()
+                    .Include(s => s.Usuario)
+                    .Include(s => s.Archivo)
+                    .Include(s => s.UsuarioValidador)
+                    .Where(s => ids.Contains(s.ProyectoGestionId))
+                : db.SeguimientosSemanales.AsNoTracking()
+                    .Include(s => s.Usuario)
+                    .Include(s => s.Archivo)
+                    .Include(s => s.UsuarioValidador))
             .OrderByDescending(s => s.FechaCorte)
             .ToListAsync(ct))
             .Where(s => ids.Contains(s.ProyectoGestionId));
@@ -635,7 +935,13 @@ public sealed class ProyectoAndSeguimientoService(
                 p.Cui, p.NombreCorto, p.UnidadOrganicaCodigo, p.EtapaProyectoDescripcion,
                 p.AvanceFisicoReal, seg?.AvanceFisico, seg?.FechaCorte, alDia,
                 seg?.DetalleSituacional, seg?.RevisoRiesgos ?? false,
-                discrepancias.Contains(p.ProyectoGestionId));
+                discrepancias.Contains(p.ProyectoGestionId),
+                Usuario: seg?.Usuario?.NombreCompleto,
+                Evidencia: seg?.Archivo?.NombreOriginal,
+                ValEstado: seg?.EstadoValidacion,
+                ValUsuario: seg?.UsuarioValidador?.NombreCompleto,
+                ValFecha: seg?.FechaValidacion.HasValue == true ? DateOnly.FromDateTime(seg.FechaValidacion.Value.UtcDateTime) : null,
+                ValObs: seg?.ObservacionValidacion);
         })
         .OrderBy(x => x.AlDia)
         .ThenBy(x => x.Cui)
@@ -744,6 +1050,30 @@ public sealed class ProyectoAndSeguimientoService(
             if (request.ReviewedRisks)
             {
                 await UpsertRevisionRiesgoAsync(pg.ProyectoGestionId, fechaCorte, userId, ct);
+            }
+
+            // Cálculo real de RitmoSemanal a partir del delta entre cortes consecutivos de SeguimientosSemanales
+            if (request.Fis.HasValue && pg.CacheSsp is not null)
+            {
+                var ultimosCortes = await db.SeguimientosSemanales.AsNoTracking()
+                    .Where(s => s.ProyectoGestionId == pg.ProyectoGestionId && s.AvanceFisico != null)
+                    .OrderByDescending(s => s.FechaCorte)
+                    .Take(4)
+                    .Select(s => new { s.FechaCorte, Avance = s.AvanceFisico!.Value })
+                    .ToListAsync(ct);
+
+                if (ultimosCortes.Count >= 2)
+                {
+                    var masReciente = ultimosCortes[0];
+                    var masAntiguo = ultimosCortes[^1];
+                    var diasDelta = masReciente.FechaCorte.DayNumber - masAntiguo.FechaCorte.DayNumber;
+                    if (diasDelta > 0)
+                    {
+                        var semanas = diasDelta / 7m;
+                        var deltaPp = masReciente.Avance - masAntiguo.Avance;
+                        pg.CacheSsp.RitmoSemanal = Math.Round(Math.Max(0m, deltaPp / semanas), 2);
+                    }
+                }
             }
 
             // Contraste D3 (SSP vs PNSR_CAPTURA) + emisión de alerta A18 si supera umbral

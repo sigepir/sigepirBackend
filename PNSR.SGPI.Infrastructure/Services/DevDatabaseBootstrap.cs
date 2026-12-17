@@ -61,7 +61,7 @@ public static class DevDatabaseBootstrap
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "DevBootstrap omitido: asegúrese de ejecutar 00..06 en BD_SSCPI.");
+            logger.LogWarning(ex, "DevBootstrap omitido: asegúrese de ejecutar 00..06 en BD_SIGEPIR.");
         }
     }
 }

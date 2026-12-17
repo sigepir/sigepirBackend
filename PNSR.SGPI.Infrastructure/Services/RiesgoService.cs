@@ -21,6 +21,9 @@ public sealed class RiesgoService(
     {
         var query = db.Riesgos.AsNoTracking()
             .Include(r => r.ProyectoGestion!).ThenInclude(pg => pg.UnidadOrganica)
+            .Include(r => r.Hito)
+            .Include(r => r.UsuarioRegistrador)
+            .Include(r => r.UsuarioValidador)
             .Include(r => r.EscalaProbabilidad)
             .Include(r => r.EscalaImpacto)
             .Include(r => r.NivelRiesgo)
@@ -489,6 +492,9 @@ public sealed class RiesgoService(
     private async Task<Riesgo?> LoadRiesgoDetailAsync(long id, CancellationToken ct)
         => await db.Riesgos.AsNoTracking()
             .Include(r => r.ProyectoGestion!).ThenInclude(pg => pg.UnidadOrganica)
+            .Include(r => r.Hito)
+            .Include(r => r.UsuarioRegistrador)
+            .Include(r => r.UsuarioValidador)
             .Include(r => r.ComponenteObra)
             .Include(r => r.OrigenRiesgo)
             .Include(r => r.EscalaProbabilidad)
@@ -518,7 +524,14 @@ public sealed class RiesgoService(
         r.Evento,
         r.Categorias.Where(c => c.CategoriaRiesgo != null).Select(c => c.CategoriaRiesgo!.Descripcion).ToList(),
         r.PlanAcciones.Count(a => !a.Eliminado),
-        r.VersionRegistro);
+        r.VersionRegistro,
+        Hito: r.Hito?.Descripcion,
+        Resp: r.ResponsableTexto,
+        Flim: r.FechaLimite,
+        AccionesAtendidasCount: r.PlanAcciones.Count(a => !a.Eliminado && (a.EstadoAccion == "Atendida" || a.EstadoAccion == "Cumplida" || a.AvancePct >= 100)),
+        UsuarioRegistro: r.UsuarioRegistrador?.NombreCompleto,
+        ValUsuario: r.UsuarioValidador?.NombreCompleto,
+        ValFecha: r.FechaValidacion);
 
     private static RiesgoDetalleDto MapRiesgoDetalle(Riesgo r) => new(
         MapRiesgoResumen(r),

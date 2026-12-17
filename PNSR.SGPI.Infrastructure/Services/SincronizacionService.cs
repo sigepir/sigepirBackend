@@ -21,6 +21,9 @@ public sealed class SincronizacionService(
     ISspClient sspClient,
     IMefPublicDataClient mefClient,
     IInviertePeClient invierteClient,
+    ISeaceClient seaceClient,
+    ISiafOgeiViewClient siafOgeiClient,
+    ISigaOgeiViewClient sigaOgeiClient,
     TimeProvider timeProvider,
     ILogger<SincronizacionService> logger) : ISincronizacionService
 {
@@ -87,7 +90,7 @@ public sealed class SincronizacionService(
                 l.RegistrosLeidos, l.RegistrosAplicados, l.RegistrosError, l.Detalle))
             .ToListAsync(ct);
 
-    public async Task<LoteCargaDto> EjecutarSyncAsync(string fuenteCodigo, Stream? csvStream = null, CancellationToken ct = default)
+    public async Task<LoteCargaDto> EjecutarSyncAsync(string fuenteCodigo, Stream? csvStream = null, CancellationToken ct = default, string? fileName = null)
     {
         var cod = fuenteCodigo.Trim().ToUpperInvariant();
         var fuente = await db.Fuentes.FirstOrDefaultAsync(f => f.Codigo == cod, ct)
@@ -117,11 +120,56 @@ public sealed class SincronizacionService(
         {
             // Descargar datos externos ANTES de abrir la transacción SQL para no mantener locks ni fallar por timeout HTTP
             IReadOnlyList<SspProjectPayload>? sspItems = null;
+            IReadOnlyList<MefPresupuestoPayload>? ssiMefRecords = null;
+            IReadOnlyList<SigaContratoProcesoPayload>? sigaRecords = null;
+            IReadOnlyList<SeaceContratoPayload>? seaceBulkRecords = null;
             if (cod == "SSP")
             {
                 sspItems = await sspClient.FetchProjectsAsync(null, ct);
                 if (sspItems.Count == 0)
                     throw new InvalidOperationException("La fuente oficial SSP no retornó proyectos activos.");
+            }
+            else if (cod == "SSI_MEF")
+            {
+                var anio = (short)await parameterCache.GetIntAsync("sistema.anio_fiscal_vigente", today.Year, ct);
+                var cuis = await db.ProyectoGestiones.AsNoTracking().Where(p => p.Activo).Select(p => p.Cui).Distinct().ToListAsync(ct);
+                ssiMefRecords = csvStream is not null
+                    ? await mefClient.ParseCsvAsync(csvStream, ct)
+                    : await mefClient.FetchFromCkanAsync(cuis, anio, ct);
+
+                if (ssiMefRecords.Count == 0 && cuis.Count > 0)
+                    throw new InvalidOperationException("La fuente SSI_MEF no devolvió registros para los proyectos vigentes.");
+            }
+            else if (cod == "SIAF_OGEI")
+            {
+                if (!siafOgeiClient.IsEnabled)
+                    throw new InvalidOperationException("OgeiDataViews no está habilitado. Configure OgeiDataViews:Enabled=true y ConnectionString en appsettings.");
+
+                var anio = (short)await parameterCache.GetIntAsync("sistema.anio_fiscal_vigente", today.Year, ct);
+                var cuis = await db.ProyectoGestiones.AsNoTracking().Where(p => p.Activo).Select(p => p.Cui).Distinct().ToListAsync(ct);
+                ssiMefRecords = await siafOgeiClient.FetchPresupuestoAsync(cuis, anio, ct);
+                if (ssiMefRecords.Count == 0 && cuis.Count > 0)
+                    throw new InvalidOperationException("Las vistas SIAF de OGEI no devolvieron registros para la cartera activa.");
+            }
+            else if (cod == "SIGA_OGEI")
+            {
+                if (!sigaOgeiClient.IsEnabled)
+                    throw new InvalidOperationException("OgeiDataViews no está habilitado. Configure OgeiDataViews:Enabled=true y ConnectionString en appsettings.");
+
+                var anio = (short)await parameterCache.GetIntAsync("sistema.anio_fiscal_vigente", today.Year, ct);
+                var cuis = await db.ProyectoGestiones.AsNoTracking().Where(p => p.Activo).Select(p => p.Cui).Distinct().ToListAsync(ct);
+                sigaRecords = await sigaOgeiClient.FetchContratosProcesosAsync(cuis, anio, ct);
+            }
+            else if (cod == "SEACE_OECE" && csvStream is not null)
+            {
+                var targetCuis = (await db.ProyectoGestiones.AsNoTracking()
+                    .Where(p => p.Activo)
+                    .Select(p => p.Cui)
+                    .Distinct()
+                    .ToListAsync(ct))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                seaceBulkRecords = await seaceClient.ParseOeceBulkAsync(csvStream, fileName, targetCuis, ct);
             }
 
             db.Database.SetCommandTimeout(120);
@@ -237,7 +285,8 @@ public sealed class SincronizacionService(
                             existingCache.DeficitEstimado = item.DeficitEstimado;
                             existingCache.AvanceFisicoReal = item.AvanceFisicoReal;
                             existingCache.AvanceFisicoProg = item.AvanceFisicoProg;
-                            existingCache.RitmoSemanal = item.RitmoSemanal;
+                            if (item.RitmoSemanal.HasValue)
+                                existingCache.RitmoSemanal = item.RitmoSemanal;
                             existingCache.FechaTerminoVigente = item.FechaTerminoVigente;
                             existingCache.ContratoJson = item.ContratoJson ?? existingCache.ContratoJson;
                             existingCache.Latitud = lat ?? existingCache.Latitud;
@@ -391,38 +440,38 @@ public sealed class SincronizacionService(
                     }
 
                     await UpdateSistemaCorteAsync(today, ct);
+                    await SyncCartasFianzaFromSspAsync(existingPgs, sspItems!, ct);
                     lote.RegistrosAplicados = applied;
                     lote.EstadoLoteId = estExitoso.EstadoLoteId;
                     memoryCache.Set(SspSyncedCacheKey, true, TimeSpan.FromMinutes(30));
                     memoryCache.Remove(SspBackoffCacheKey);
                 }
-                else if (cod == "SSI_MEF")
+                else if (cod is "SSI_MEF" or "SIAF_OGEI")
                 {
-                    var anio = (short)await parameterCache.GetIntAsync("sistema.anio_fiscal_vigente", today.Year, ct);
-                    var cuis = await db.ProyectoGestiones.IgnoreQueryFilters().Select(p => p.Cui).ToListAsync(ct);
-                    var records = csvStream is not null
-                        ? await mefClient.ParseCsvAsync(csvStream, ct)
-                        : await mefClient.FetchFromCkanAsync(cuis, anio, ct);
-
-                    if (records.Count == 0 && cuis.Count > 0)
-                        throw new InvalidOperationException("La fuente SSI_MEF no devolvió registros para los proyectos vigentes.");
+                    var records = ssiMefRecords!;
+                    var existingMefByKey = (await db.CacheMefPresupuestos
+                        .Where(m => m.FuenteId == fuente.FuenteId)
+                        .ToListAsync(ct))
+                        .GroupBy(m => $"{m.Cui}|{m.Anio}|{m.Mes}", StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
                     lote.RegistrosLeidos = records.Count;
                     foreach (var rec in records)
                     {
                         var hash = VerificationCodeGenerator.ComputeSha256Hex(JsonSerializer.Serialize(rec));
-                        var existing = await db.CacheMefPresupuestos.FirstOrDefaultAsync(
-                            m => m.Cui == rec.Cui && m.Anio == rec.Anio && m.Mes == rec.Mes && m.FuenteId == fuente.FuenteId, ct);
-                        if (existing is null)
+                        var key = $"{rec.Cui}|{rec.Anio}|{rec.Mes}";
+                        if (!existingMefByKey.TryGetValue(key, out var existing))
                         {
-                            db.CacheMefPresupuestos.Add(new CacheMefPresupuesto
+                            var entity = new CacheMefPresupuesto
                             {
                                 Cui = rec.Cui, Anio = rec.Anio, Mes = rec.Mes,
                                 Pia = rec.Pia, Pim = rec.Pim, Certificado = rec.Certificado,
                                 Comprometido = rec.Comprometido, Devengado = rec.Devengado, Girado = rec.Girado,
                                 EstadoSsi = rec.EstadoSsi, FuenteId = fuente.FuenteId,
                                 FechaCorte = rec.FechaCorte, LoteCargaId = lote.LoteCargaId, HashRegistro = hash
-                            });
+                            };
+                            db.CacheMefPresupuestos.Add(entity);
+                            existingMefByKey[key] = entity;
                         }
                         else
                         {
@@ -433,6 +482,86 @@ public sealed class SincronizacionService(
                         }
                         lote.RegistrosAplicados++;
                     }
+
+                    // Poblar también la serie mensual financiera en [Ext].[CacheCurvaSOficiales]
+                    // para alimentar la Curva S de cada proyecto y la tendencia mensual del Tablero Ejecutivo.
+                    var annualByCuiAnio = records
+                        .Where(r => r.Mes == 0 && r.Pim > 0m)
+                        .GroupBy(r => $"{r.Cui}|{r.Anio}", StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                    var monthlyGroups = records
+                        .Where(r => r.Mes is >= 1 and <= 12)
+                        .GroupBy(r => (r.Cui, r.Anio))
+                        .ToList();
+
+                    if (monthlyGroups.Count > 0)
+                    {
+                        var targetCuis = monthlyGroups.Select(g => g.Key.Cui).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        var existingCurvas = (await db.CacheCurvaSOficiales
+                            .Where(c => targetCuis.Contains(c.Cui))
+                            .ToListAsync(ct))
+                            .GroupBy(c => $"{c.Cui}|{c.FechaPunto:yyyy-MM-dd}", StringComparer.OrdinalIgnoreCase)
+                            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                        var sspByCui = await db.CacheSspProyectos.AsNoTracking()
+                            .Where(c => targetCuis.Contains(c.Cui))
+                            .ToDictionaryAsync(c => c.Cui, StringComparer.OrdinalIgnoreCase, ct);
+
+                        foreach (var grp in monthlyGroups)
+                        {
+                            var cui = grp.Key.Cui;
+                            var anio = grp.Key.Anio;
+                            if (!annualByCuiAnio.TryGetValue($"{cui}|{anio}", out var annual) || annual.Pim <= 0m)
+                                continue;
+
+                            var orderedMonths = grp.OrderBy(r => r.Mes).ToList();
+                            var ssp = sspByCui.GetValueOrDefault(cui);
+                            decimal acumDev = 0m;
+
+                            foreach (var m in orderedMonths)
+                            {
+                                acumDev += m.Devengado;
+                                var lastDay = new DateOnly(anio, m.Mes, DateTime.DaysInMonth(anio, m.Mes));
+                                var fechaPunto = lastDay > today ? today : lastDay;
+                                var finPct = Math.Round(Math.Clamp((acumDev / annual.Pim) * 100m, 0m, 100m), 2);
+                                var isLast = m.Mes == orderedMonths[^1].Mes;
+                                decimal progPct = isLast ? (ssp?.AvanceFisicoProg ?? 0m) : 0m;
+                                decimal fisPct = isLast ? (ssp?.AvanceFisicoReal ?? 0m) : 0m;
+                                var cKey = $"{cui}|{fechaPunto:yyyy-MM-dd}";
+                                var cHash = VerificationCodeGenerator.ComputeSha256Hex($"{cui}|{fechaPunto:yyyy-MM-dd}|{finPct}|{cod}");
+
+                                if (!existingCurvas.TryGetValue(cKey, out var existingC))
+                                {
+                                    var entity = new Domain.Entities.Ext.CacheCurvaSOficial
+                                    {
+                                        Cui = cui,
+                                        FechaPunto = fechaPunto,
+                                        ProgramadoPct = progPct,
+                                        FisicoPct = fisPct,
+                                        FinancieroPct = finPct,
+                                        FuenteId = fuente.FuenteId,
+                                        FechaCorte = m.FechaCorte,
+                                        LoteCargaId = lote.LoteCargaId,
+                                        HashRegistro = cHash,
+                                    };
+                                    db.CacheCurvaSOficiales.Add(entity);
+                                    existingCurvas[cKey] = entity;
+                                }
+                                else
+                                {
+                                    existingC.FinancieroPct = finPct;
+                                    if (isLast && ssp?.AvanceFisicoProg is decimal spProg) existingC.ProgramadoPct = spProg;
+                                    if (isLast && ssp?.AvanceFisicoReal is decimal spFis) existingC.FisicoPct = spFis;
+                                    existingC.FuenteId = fuente.FuenteId;
+                                    existingC.FechaCorte = m.FechaCorte;
+                                    existingC.LoteCargaId = lote.LoteCargaId;
+                                    existingC.HashRegistro = cHash;
+                                }
+                            }
+                        }
+                    }
+
                     lote.EstadoLoteId = estExitoso.EstadoLoteId;
                 }
                 else if (cod == "INVIERTE_PE")
@@ -458,6 +587,99 @@ public sealed class SincronizacionService(
                     }
                     lote.RegistrosAplicados = appliedF12B;
                     lote.EstadoLoteId = appliedF12B < f12b.Count ? estParcial.EstadoLoteId : estExitoso.EstadoLoteId;
+                }
+                else if (cod == "SEACE_OECE")
+                {
+                    if (seaceBulkRecords is not null)
+                    {
+                        var byCui = seaceBulkRecords
+                            .GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
+                            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+                        var fichas = await db.DestrabeFichas
+                            .Where(f => byCui.Keys.Contains(f.Cui))
+                            .ToListAsync(ct);
+
+                        lote.RegistrosLeidos = seaceBulkRecords.Count;
+                        var aplicados = 0;
+                        foreach (var ficha in fichas)
+                        {
+                            if (!byCui.TryGetValue(ficha.Cui, out var contratos) || contratos.Count == 0) continue;
+                            ficha.ProcesoSeleccionJson = JsonSerializer.Serialize(new
+                            {
+                                fuente = "SEACE_OECE",
+                                fechaActualizacion = today.ToString("yyyy-MM-dd"),
+                                procesos = contratos
+                            });
+                            ficha.FechaActualizacion = today;
+                            aplicados++;
+                        }
+
+                        lote.RegistrosAplicados = aplicados;
+                        lote.EstadoLoteId = estExitoso.EstadoLoteId;
+                    }
+                    else
+                    {
+                        var saldosCuis = await db.ProyectoGestiones.AsNoTracking()
+                            .Where(p => p.Activo && p.EsSaldoObra)
+                            .Select(p => p.Cui)
+                            .Take(50)
+                            .ToListAsync(ct);
+
+                        var leidos = 0;
+                        var aplicados = 0;
+                        foreach (var cui in saldosCuis)
+                        {
+                            var contratos = await seaceClient.FetchContractsByCuiAsync(cui, ct);
+                            leidos += contratos.Count;
+                            if (contratos.Count == 0) continue;
+
+                            var ficha = await db.DestrabeFichas.FirstOrDefaultAsync(f => f.Cui == cui, ct);
+                            if (ficha is not null)
+                            {
+                                ficha.ProcesoSeleccionJson = JsonSerializer.Serialize(new
+                                {
+                                    fuente = "SEACE_OECE",
+                                    fechaActualizacion = today.ToString("yyyy-MM-dd"),
+                                    procesos = contratos
+                                });
+                                ficha.FechaActualizacion = today;
+                                aplicados++;
+                            }
+                        }
+
+                        lote.RegistrosLeidos = leidos;
+                        lote.RegistrosAplicados = aplicados;
+                        lote.EstadoLoteId = estExitoso.EstadoLoteId;
+                    }
+                }
+                else if (cod == "SIGA_OGEI")
+                {
+                    var items = sigaRecords ?? [];
+                    var byCui = items.GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+                    var fichas = await db.DestrabeFichas
+                        .Where(f => byCui.Keys.Contains(f.Cui))
+                        .ToListAsync(ct);
+
+                    lote.RegistrosLeidos = items.Count;
+                    var aplicados = 0;
+                    foreach (var ficha in fichas)
+                    {
+                        if (!byCui.TryGetValue(ficha.Cui, out var procesos) || procesos.Count == 0) continue;
+                        ficha.ProcesoSeleccionJson = JsonSerializer.Serialize(new
+                        {
+                            fuente = "SIGA_OGEI",
+                            fechaActualizacion = today.ToString("yyyy-MM-dd"),
+                            procesos
+                        });
+                        ficha.FechaActualizacion = today;
+                        aplicados++;
+                    }
+
+                    lote.RegistrosAplicados = aplicados;
+                    lote.EstadoLoteId = estExitoso.EstadoLoteId;
                 }
                 else
                 {
@@ -513,5 +735,69 @@ public sealed class SincronizacionService(
         {
             pAnio.Valor = today.Year.ToString();
         }
+    }
+
+    private async Task SyncCartasFianzaFromSspAsync(
+        Dictionary<string, ProyectoGestion> existingPgs,
+        IReadOnlyList<SspProjectPayload> sspItems,
+        CancellationToken ct)
+    {
+        var pgWithCf = (await db.CartasFianza.AsNoTracking().Select(c => c.ProyectoGestionId).Distinct().ToListAsync(ct)).ToHashSet();
+        var added = 0;
+
+        foreach (var item in sspItems)
+        {
+            if (string.IsNullOrWhiteSpace(item.ContratoJson)) continue;
+            if (!existingPgs.TryGetValue(item.Cui, out var pg) || pg.ProyectoGestionId <= 0) continue;
+            if (pgWithCf.Contains(pg.ProyectoGestionId)) continue;
+
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(item.ContratoJson);
+                if (!doc.RootElement.TryGetProperty("ssp", out var sspEl)
+                    || !sspEl.TryGetProperty("cartasFianza", out var cfs)
+                    || cfs.ValueKind != System.Text.Json.JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var cf in cfs.EnumerateArray())
+                {
+                    var venceStr = (cf.TryGetProperty("fechaFin", out var ffEl) ? ffEl.GetString() : null)
+                        ?? (cf.TryGetProperty("vence", out var vEl) ? vEl.GetString() : null);
+                    if (!DateOnly.TryParse(venceStr, out var vence)) continue;
+
+                    var tipo = (cf.TryGetProperty("tipoCf", out var tcEl) ? tcEl.GetString() : null)
+                        ?? (cf.TryGetProperty("tipo", out var tEl) ? tEl.GetString() : null)
+                        ?? "Fiel cumplimiento";
+                    var origen = (cf.TryGetProperty("origen", out var oEl) ? oEl.GetString() : null)
+                        ?? (cf.TryGetProperty("tipoGarantia", out var tgEl) ? tgEl.GetString() : null)
+                        ?? "Obra";
+                    var banco = (cf.TryGetProperty("entidadFinanciera", out var efEl) ? efEl.GetString() : null)
+                        ?? (cf.TryGetProperty("banco", out var bEl) ? bEl.GetString() : null)
+                        ?? "—";
+                    var monto = cf.TryGetProperty("monto", out var mEl) && mEl.TryGetDecimal(out var dec) ? dec : 0m;
+
+                    db.CartasFianza.Add(new CartaFianza
+                    {
+                        ProyectoGestionId = pg.ProyectoGestionId,
+                        TipoCartaFianza = tipo.Length > 100 ? tipo[..100] : tipo,
+                        OrigenGarantia = origen.Length > 50 ? origen[..50] : origen,
+                        EmpresaEmisora = banco.Length > 150 ? banco[..150] : banco,
+                        Monto = monto,
+                        FechaVencimiento = vence,
+                    });
+                    added++;
+                }
+                pgWithCf.Add(pg.ProyectoGestionId);
+            }
+            catch
+            {
+                // Ignorar JSON malformado en ContratoJson
+            }
+        }
+
+        if (added > 0)
+            await db.SaveChangesAsync(ct);
     }
 }

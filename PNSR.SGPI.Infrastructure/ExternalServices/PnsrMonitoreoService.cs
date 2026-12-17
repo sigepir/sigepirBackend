@@ -377,6 +377,7 @@ public sealed class PnsrMonitoreoService(
             if (opts.SoloConRiesgos == true && (info is null || info.RiesgosTotalActivos == 0)) continue;
             if (opts.SoloConCompromisosPendientes == true
                 && (info is null || (info.CompromisosPendientes + info.CompromisosEnCurso + info.CompromisosVencidos) == 0)) continue;
+            if (opts.SoloParalizadas == true && (info is null || !info.EsParalizada)) continue;
 
             if (hasRiskFilter && !MatchesRiskLevel(info?.NivelRiesgo ?? "SIN_RIESGO", riskFilter)) continue;
 
@@ -387,13 +388,7 @@ public sealed class PnsrMonitoreoService(
             row["riesgo"] = BuildRiesgoNode(info, incluirDetalle);
             row["priorizado"] = BuildPriorizadoNode(info);
             row["compromisos"] = BuildCompromisosNode(info, incluirDetalle);
-            row["obrasParalizadas"] = new JsonObject
-            {
-                ["enDesarrollo"] = true,
-                ["estadoModulo"] = "EN_DESARROLLO",
-                ["esParalizada"] = null,
-                ["detalle"] = null
-            };
+            row["obrasParalizadas"] = BuildObrasParalizadasNode(info, incluirDetalle);
 
             enriched.Add(row);
         }
@@ -728,7 +723,8 @@ public sealed class PnsrMonitoreoService(
         || !string.IsNullOrWhiteSpace(f.TipoCompromiso)
         || f.SoloPriorizados == true
         || f.SoloConRiesgos == true
-        || f.SoloConCompromisosPendientes == true;
+        || f.SoloConCompromisosPendientes == true
+        || f.SoloParalizadas == true;
 
     private static string BuildWeakETag(int tipo, string scopeKey, bool incluirDetalle, bool soloActivos, string sspHash, long localVersion, int count)
     {
@@ -827,12 +823,24 @@ public sealed class PnsrMonitoreoService(
         if (pgs.Count == 0)
             return new Dictionary<string, ProjectEnrichmentSnapshot>(StringComparer.OrdinalIgnoreCase);
 
-        var ubigeoByCui = (await db.CacheSspProyectos.AsNoTracking()
-                .Where(c => c.Ubigeo != null)
-                .Select(c => new { c.Cui, c.Ubigeo!.CodigoUbigeo })
-                .ToListAsync(ct))
+        var cacheSspRows = await db.CacheSspProyectos.AsNoTracking()
+            .Select(c => new
+            {
+                c.Cui,
+                CodigoUbigeo = c.Ubigeo != null ? c.Ubigeo.CodigoUbigeo : null,
+                EstadoCodigo = c.EstadoProyecto != null ? c.EstadoProyecto.Codigo : null
+            })
+            .ToListAsync(ct);
+
+        var ubigeoByCui = cacheSspRows
+            .Where(x => !string.IsNullOrWhiteSpace(x.CodigoUbigeo))
             .GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().CodigoUbigeo, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => g.First().CodigoUbigeo!, StringComparer.OrdinalIgnoreCase);
+
+        var estadoSspByCui = cacheSspRows
+            .Where(x => !string.IsNullOrWhiteSpace(x.EstadoCodigo))
+            .GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().EstadoCodigo!, StringComparer.OrdinalIgnoreCase);
 
         var pgIds = pgs.Select(p => p.ProyectoGestionId).ToHashSet();
         var filterByIds = pgIds.Count <= 200;
@@ -898,6 +906,31 @@ public sealed class PnsrMonitoreoService(
 
         var compromisosByPry = compromisosList.GroupBy(c => c.ProyectoGestionId).ToDictionary(g => g.Key, g => g.ToList());
 
+        var destrabeByPry = (await (filterByIds
+                ? db.DestrabeFichas.AsNoTracking().Where(d => d.Activo && pgIds.Contains(d.ProyectoGestionId))
+                : db.DestrabeFichas.AsNoTracking().Where(d => d.Activo))
+            .Select(d => new DestrabeSnapshot(
+                d.ProyectoGestionId,
+                d.EstadoObra,
+                d.SubEstado,
+                d.Motivo,
+                d.HitoActual,
+                d.FechaParalizacion,
+                d.FechaEstimadaDestrabe,
+                d.EstadoSituacional,
+                d.AccionesDestrabe,
+                d.AccionesReactivacion,
+                d.Responsable,
+                d.PresupuestoNecesario2027,
+                d.Apm2027,
+                d.ProcesoSeleccionJson,
+                d.MotivoInclusionRetiro,
+                d.FechaActualizacion))
+            .ToListAsync(ct))
+            .Where(d => pgIds.Contains(d.ProyectoGestionId))
+            .GroupBy(d => d.ProyectoGestionId)
+            .ToDictionary(g => g.Key, g => g.First());
+
         var result = new Dictionary<string, ProjectEnrichmentSnapshot>(pgs.Count, StringComparer.OrdinalIgnoreCase);
 
         foreach (var pg in pgs)
@@ -945,6 +978,16 @@ public sealed class PnsrMonitoreoService(
                 c.FechaCompromiso,
                 c.EstadoCompromiso)).ToList();
 
+            destrabeByPry.TryGetValue(pg.ProyectoGestionId, out var destrabe);
+            var estadoSsp = estadoSspByCui.GetValueOrDefault(pg.Cui);
+            var esParalizadaSsp = !string.IsNullOrWhiteSpace(estadoSsp)
+                && (estadoSsp.Contains("PARALIZ", StringComparison.OrdinalIgnoreCase)
+                    || estadoSsp.Contains("SUSPEND", StringComparison.OrdinalIgnoreCase));
+            var esParalizadaFicha = destrabe is not null
+                && !string.Equals(destrabe.EstadoObra, "Reactivada", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(destrabe.EstadoObra, "Culminada", StringComparison.OrdinalIgnoreCase);
+            var esParalizada = esParalizadaFicha || (destrabe is null && esParalizadaSsp);
+
             result[pg.Cui] = new ProjectEnrichmentSnapshot(
                 FallbackUbigeo6: ubigeoByCui.GetValueOrDefault(pg.Cui),
                 NivelRiesgo: string.IsNullOrWhiteSpace(nivel) ? "SIN_RIESGO" : nivel,
@@ -970,7 +1013,10 @@ public sealed class PnsrMonitoreoService(
                 CompromisosEnCurso: compCurso,
                 CompromisosCumplidos: compCump,
                 CompromisosVencidos: compVenc,
-                CompromisoItems: compItems);
+                CompromisoItems: compItems,
+                EsParalizada: esParalizada,
+                EstadoSspParalizacion: esParalizadaSsp ? estadoSsp : null,
+                Destrabe: destrabe);
         }
 
         return result;
@@ -1067,6 +1113,45 @@ public sealed class PnsrMonitoreoService(
             ["cumplidos"] = info?.CompromisosCumplidos ?? 0,
             ["vencidos"] = info?.CompromisosVencidos ?? 0,
             ["items"] = itemsArray
+        };
+    }
+
+    private static JsonObject BuildObrasParalizadasNode(ProjectEnrichmentSnapshot? info, bool incluirDetalle)
+    {
+        var d = info?.Destrabe;
+        var esParalizada = info?.EsParalizada ?? false;
+        var estadoObra = d?.EstadoObra ?? (info?.EstadoSspParalizacion is not null ? "Paralizada" : null);
+
+        JsonObject? detalleNode = null;
+        if (incluirDetalle && d is not null)
+        {
+            detalleNode = new JsonObject
+            {
+                ["estadoSituacional"] = d.EstadoSituacional,
+                ["accionesDestrabe"] = d.AccionesDestrabe,
+                ["accionesReactivacion"] = d.AccionesReactivacion,
+                ["procesoSeleccionJson"] = d.ProcesoSeleccionJson,
+                ["motivoInclusionRetiro"] = d.MotivoInclusionRetiro
+            };
+        }
+
+        return new JsonObject
+        {
+            ["enDesarrollo"] = false,
+            ["estadoModulo"] = "ACTIVO",
+            ["esParalizada"] = esParalizada,
+            ["tieneFichaDestrabe"] = d is not null,
+            ["estadoObra"] = estadoObra,
+            ["subEstado"] = d?.SubEstado,
+            ["motivo"] = d?.Motivo,
+            ["hitoActual"] = d?.HitoActual,
+            ["fechaParalizacion"] = d?.FechaParalizacion,
+            ["fechaEstimadaDestrabe"] = d?.FechaEstimadaDestrabe,
+            ["responsable"] = d?.Responsable,
+            ["presupuestoNecesario2027"] = d?.PresupuestoNecesario2027,
+            ["apm2027"] = d?.Apm2027,
+            ["fechaActualizacion"] = d?.FechaActualizacion.ToString("yyyy-MM-dd"),
+            ["detalle"] = detalleNode
         };
     }
 
@@ -1266,6 +1351,24 @@ public sealed class PnsrMonitoreoService(
         DateOnly FechaCompromiso,
         string Estado);
 
+    private sealed record DestrabeSnapshot(
+        long ProyectoGestionId,
+        string EstadoObra,
+        string? SubEstado,
+        string? Motivo,
+        string? HitoActual,
+        string? FechaParalizacion,
+        string? FechaEstimadaDestrabe,
+        string? EstadoSituacional,
+        string? AccionesDestrabe,
+        string? AccionesReactivacion,
+        string? Responsable,
+        decimal? PresupuestoNecesario2027,
+        decimal? Apm2027,
+        string? ProcesoSeleccionJson,
+        string? MotivoInclusionRetiro,
+        DateOnly FechaActualizacion);
+
     private sealed record ProjectEnrichmentSnapshot(
         string? FallbackUbigeo6,
         string NivelRiesgo,
@@ -1291,5 +1394,8 @@ public sealed class PnsrMonitoreoService(
         int CompromisosEnCurso,
         int CompromisosCumplidos,
         int CompromisosVencidos,
-        IReadOnlyList<CompromisoItemSnapshot> CompromisoItems);
+        IReadOnlyList<CompromisoItemSnapshot> CompromisoItems,
+        bool EsParalizada,
+        string? EstadoSspParalizacion,
+        DestrabeSnapshot? Destrabe);
 }

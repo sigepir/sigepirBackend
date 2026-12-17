@@ -127,6 +127,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<ProyeccionMensualSemana> ProyeccionMensualSemanas => Set<ProyeccionMensualSemana>();
     public DbSet<CartaFianza> CartasFianza => Set<CartaFianza>();
     public DbSet<Valorizacion> Valorizaciones => Set<Valorizacion>();
+    public DbSet<DestrabeFicha> DestrabeFichas => Set<DestrabeFicha>();
+    public DbSet<DestrabeCarga> DestrabeCargas => Set<DestrabeCarga>();
 
     // =========================================================================
     // [Aud] — 3 tablas

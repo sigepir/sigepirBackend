@@ -40,7 +40,7 @@ public sealed class PnsrMonitoreoCacheInvalidationInterceptor(
             if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
                 continue;
 
-            if (entry.Entity is ProyectoGestion or Riesgo or Priorizacion or Compromiso or Alerta or UmbralRiesgo)
+            if (entry.Entity is ProyectoGestion or Riesgo or Priorizacion or Compromiso or Alerta or UmbralRiesgo or DestrabeFicha)
                 return true;
         }
 

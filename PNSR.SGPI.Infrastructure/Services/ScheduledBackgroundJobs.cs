@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
 using PNSR.SGPI.Infrastructure.Configuration;
 using PNSR.SGPI.Infrastructure.Persistence;
@@ -13,11 +14,13 @@ namespace PNSR.SGPI.Infrastructure.Services;
 /// BackgroundService periódico para:
 /// 1) Precalentamiento y refresco periódico cada MonitoreoRefreshMinutes (default 10 min) del snapshot
 ///    nacional SSP (tipo=1) en caché L1 (RAM) + L2 (SQL Server) para el geovisor.
-/// 2) Sincronización completa SSP (9 secciones), recálculo de alertas (A01..A18) y verificación de evidencias (D7) cada 6 horas.
+/// 2) Sincronización completa SSP (9 secciones), recálculo de alertas (A01..A18), despacho de notificaciones
+///    in-app/correo MVCS y verificación de evidencias (D7) cada 6 horas.
 /// </summary>
 public sealed class SscpiMaintenanceBackgroundService(
     IServiceScopeFactory scopeFactory,
     IOptions<SspOptions> sspOptionsAccessor,
+    IOptions<EmailOptions> emailOptionsAccessor,
     ILogger<SscpiMaintenanceBackgroundService> logger) : BackgroundService
 {
     private static readonly TimeSpan FullMaintenanceInterval = TimeSpan.FromHours(6);
@@ -99,14 +102,27 @@ public sealed class SscpiMaintenanceBackgroundService(
         using var scope = scopeFactory.CreateScope();
         var syncService = scope.ServiceProvider.GetRequiredService<ISincronizacionService>();
         var alertaService = scope.ServiceProvider.GetRequiredService<IAlertaService>();
+        var notificacionService = scope.ServiceProvider.GetRequiredService<INotificacionService>();
         var archivoService = scope.ServiceProvider.GetRequiredService<IArchivoService>();
 
         var loteSsp = await syncService.EjecutarSyncAsync("SSP", null, stoppingToken);
         var alertasCount = await alertaService.RecalcularAlertasAsync(stoppingToken);
+
+        var autoEmail = emailOptionsAccessor.Value.Enabled && emailOptionsAccessor.Value.AutoDispatchOnAlertCycle;
+        var despacho = await notificacionService.DespacharNotificacionesAlertasAsync(
+            new DespachoAlertasRequest(
+                SoloCriticas: true,
+                EnviarInApp: true,
+                EnviarCorreo: autoEmail,
+                MaxAlertasPorCorreo: emailOptionsAccessor.Value.MaxAlertsPerDigestEmail),
+            stoppingToken);
+
         var archivosVerificados = await archivoService.VerifyPendingFilesAsync(stoppingToken);
 
         logger.LogInformation(
-            "Job periódico SSCPI completado: {Proyectos} proyectos sincronizados ({Estado}), {Alertas} alertas evaluadas, {Archivos} evidencias verificadas.",
-            loteSsp.RegistrosAplicados, loteSsp.Estado, alertasCount, archivosVerificados);
+            "Job periódico SSCPI completado: {Proyectos} proyectos sincronizados ({Estado}), {Alertas} alertas evaluadas, {InApp} notif. in-app, {Emails} correos ({EmailMode}), {Archivos} evidencias verificadas.",
+            loteSsp.RegistrosAplicados, loteSsp.Estado, alertasCount,
+            despacho.NotificacionesInAppCreadas, despacho.CorreosEnviados, despacho.ModoEnvio,
+            archivosVerificados);
     }
 }

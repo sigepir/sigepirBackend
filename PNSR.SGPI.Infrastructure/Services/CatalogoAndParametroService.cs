@@ -185,24 +185,43 @@ public sealed class CatalogoAndParametroService(
             {
                 var keys = request.Parametros.Keys.ToList();
                 var existing = await db.Parametros.Where(p => keys.Contains(p.Clave)).ToListAsync(ct);
+                var existingMap = existing.ToDictionary(p => p.Clave, StringComparer.OrdinalIgnoreCase);
 
-                foreach (var p in existing)
+                foreach (var (clave, newVal) in request.Parametros)
                 {
-                    var newVal = request.Parametros[p.Clave];
-                    ValidateParameterValue(p.Clave, p.TipoValor, newVal);
-                    if (p.Valor == newVal) continue;
-
-                    db.ParametroHistoriales.Add(new ParametroHistorial
+                    if (existingMap.TryGetValue(clave, out var p))
                     {
-                        ParametroId = p.ParametroId,
-                        ValorAnterior = p.Valor,
-                        ValorNuevo = newVal,
-                        Motivo = request.Motivo ?? "Actualización desde Parámetros",
-                        UsuarioId = currentUser.UsuarioId,
-                        FechaCreacion = now
-                    });
+                        ValidateParameterValue(p.Clave, p.TipoValor, newVal);
+                        if (p.Valor == newVal) continue;
 
-                    p.Valor = newVal;
+                        db.ParametroHistoriales.Add(new ParametroHistorial
+                        {
+                            ParametroId = p.ParametroId,
+                            ValorAnterior = p.Valor,
+                            ValorNuevo = newVal,
+                            Motivo = request.Motivo ?? "Actualización desde Parámetros",
+                            UsuarioId = currentUser.UsuarioId,
+                            FechaCreacion = now
+                        });
+
+                        p.Valor = newVal;
+                    }
+                    else if (clave.Equals("seguimiento.desfase_fis_fin_pct", StringComparison.OrdinalIgnoreCase)
+                          || clave.Equals("proyeccion.umbral_obra_atrasada_pct", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ValidateParameterValue(clave, "DECIMAL", newVal);
+                        db.Parametros.Add(new Parametro
+                        {
+                            Clave = clave,
+                            Valor = newVal,
+                            TipoValor = "DECIMAL",
+                            Ambito = "MODULO",
+                            Descripcion = clave.Equals("seguimiento.desfase_fis_fin_pct", StringComparison.OrdinalIgnoreCase)
+                                ? "Umbral porcentual de desfase entre avance físico y avance financiero (pp)"
+                                : "Porcentaje mínimo de avance real respecto al programado",
+                            Activo = true
+                        });
+                    }
                 }
             }
 
@@ -371,8 +390,10 @@ public sealed class CatalogoAndParametroService(
             .FirstOrDefaultAsync(c => c.Codigo == "DEFAULT", ct)
             ?? await db.CalendariosCorte.AsNoTracking().OrderBy(c => c.CalendarioCorteId).FirstOrDefaultAsync(ct);
 
+        var cerrados = await GetCortesCerradosAsync(ct);
+
         if (cal is null)
-            return new CalendarioCortesDto(1, "08:00", 3, "18:00", 2, "18:00", []);
+            return new CalendarioCortesDto(1, "08:00", 3, "18:00", 2, "18:00", [], cerrados);
 
         return new CalendarioCortesDto(
             cal.DiaAperturaSemanal,
@@ -381,7 +402,76 @@ public sealed class CatalogoAndParametroService(
             cal.HoraCierreSemanal,
             cal.DiasAntesCierreMes,
             cal.HoraCierreMensual,
-            ParseFeriados(cal.FeriadosJson));
+            ParseFeriados(cal.FeriadosJson),
+            cerrados);
+    }
+
+    public async Task<IReadOnlyList<CorteCerradoDto>> GetCortesCerradosAsync(CancellationToken ct = default)
+        => await db.CortesCerrados.AsNoTracking()
+            .OrderByDescending(c => c.FechaCierre)
+            .Select(c => new CorteCerradoDto(
+                c.CorteCerradoId,
+                c.TipoCorte,
+                c.PeriodoClave,
+                c.FechaApertura,
+                c.FechaCierre,
+                c.CerradoAutomatico))
+            .ToListAsync(ct);
+
+    public async Task<CorteCerradoDto> CerrarCorteAsync(CerrarCorteRequest request, CancellationToken ct = default)
+    {
+        var tipo = (request.TipoCorte ?? string.Empty).Trim().ToUpperInvariant();
+        if (tipo is not ("SEMANAL" or "MENSUAL"))
+            throw new DomainRuleException("TIPO_CORTE_INVALIDO", "TipoCorte debe ser 'SEMANAL' o 'MENSUAL'.");
+
+        var periodo = (request.PeriodoClave ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(periodo) || periodo.Length > 20)
+            throw new DomainRuleException("PERIODO_CORTE_INVALIDO", "PeriodoClave es obligatorio (máximo 20 caracteres).");
+
+        var now = timeProvider.GetUtcNow();
+        var existing = await db.CortesCerrados
+            .FirstOrDefaultAsync(c => c.TipoCorte == tipo && c.PeriodoClave == periodo, ct);
+
+        if (existing is null)
+        {
+            existing = new Domain.Entities.App.CorteCerrado
+            {
+                TipoCorte = tipo,
+                PeriodoClave = periodo,
+                FechaApertura = request.FechaApertura ?? now,
+                FechaCierre = request.FechaCierre ?? now,
+                CerradoAutomatico = request.CerradoAutomatico
+            };
+            db.CortesCerrados.Add(existing);
+        }
+        else
+        {
+            existing.FechaApertura = request.FechaApertura ?? existing.FechaApertura;
+            existing.FechaCierre = request.FechaCierre ?? now;
+            existing.CerradoAutomatico = request.CerradoAutomatico;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return new CorteCerradoDto(
+            existing.CorteCerradoId,
+            existing.TipoCorte,
+            existing.PeriodoClave,
+            existing.FechaApertura,
+            existing.FechaCierre,
+            existing.CerradoAutomatico);
+    }
+
+    public async Task ReabrirCorteAsync(string tipoCorte, string periodoClave, CancellationToken ct = default)
+    {
+        var tipo = (tipoCorte ?? string.Empty).Trim().ToUpperInvariant();
+        var periodo = (periodoClave ?? string.Empty).Trim();
+        var existing = await db.CortesCerrados
+            .FirstOrDefaultAsync(c => c.TipoCorte == tipo && c.PeriodoClave == periodo, ct);
+        if (existing is null)
+            return;
+
+        db.CortesCerrados.Remove(existing);
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task<CalendarioCortesDto> UpdateCalendarioCortesAsync(
