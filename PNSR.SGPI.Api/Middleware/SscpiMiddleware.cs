@@ -183,7 +183,7 @@ public sealed class GlobalExceptionMiddleware(
                 logger.LogError(hex, "Error de comunicación con servicio externo en {Path} (TraceId: {TraceId})", context.Request.Path, traceId);
                 statusCode = StatusCodes.Status502BadGateway;
                 errorCode = "SERVICIO_EXTERNO_NO_DISPONIBLE";
-                var hostEnv = context.RequestServices.GetService<IHostEnvironment>();
+                var hostEnv = context.RequestServices?.GetService<IHostEnvironment>();
                 problem = new ProblemDetails
                 {
                     Type = "https://sigepir.pnsr.gob.pe/errors/bad-gateway",
@@ -201,7 +201,7 @@ public sealed class GlobalExceptionMiddleware(
                 errorCode = "ACCESO_DENEGADO";
                 try
                 {
-                    var adminAud = context.RequestServices.GetService<IAdminAuditoriaService>();
+                    var adminAud = context.RequestServices?.GetService<IAdminAuditoriaService>();
                     if (adminAud is not null)
                         await adminAud.LogAccesoDenegadoAsync(context.Request.Path, context.Request.Method, fex.MissingPermission, context.RequestAborted);
                 }

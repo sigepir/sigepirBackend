@@ -66,7 +66,6 @@ public sealed class CatalogosParametrosController(
     }
 
     [HttpGet("parametros/calendario-cortes")]
-    [Authorize(Policy = PermissionCodes.ParametrosVer)]
     public async Task<ActionResult<CalendarioCortesDto>> GetCalendarioCortes(CancellationToken ct)
         => Ok(await parametroService.GetCalendarioCortesAsync(ct));
 
@@ -80,7 +79,6 @@ public sealed class CatalogosParametrosController(
     }
 
     [HttpGet("parametros/cortes-cerrados")]
-    [Authorize(Policy = PermissionCodes.ParametrosVer)]
     public async Task<ActionResult<IReadOnlyList<CorteCerradoDto>>> GetCortesCerrados(CancellationToken ct)
         => Ok(await parametroService.GetCortesCerradosAsync(ct));
 

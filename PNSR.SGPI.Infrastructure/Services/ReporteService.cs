@@ -153,7 +153,7 @@ public sealed class ReporteService(
         else
         {
             headers = ["CUI", "NombreCorto", "UO", "TipoCartera", "Etapa", "Estado", "PIM", "Devengado", "FisicoPct", "ProgramadoPct", "Priorizacion"];
-            var page = await proyectoService.GetProyectosAsync(new ProyectoFilterQuery(Page: 1, PageSize: 100), ct);
+            var page = await proyectoService.GetProyectosAsync(new ProyectoFilterQuery(Page: 1, PageSize: 5000), ct);
             rows = page.Items.Select(p => (IReadOnlyList<string>)[
                 p.Cui, p.Corto, p.Uo, p.TipoCartera, p.Etapa, p.Estado,
                 p.Pim.ToString("0.00"), p.Dev.ToString("0.00"),

@@ -641,6 +641,8 @@ USING (
         ('ADMINISTRADOR',         'admin.usuarios.ver'),
         ('ADMINISTRADOR',         'admin.usuarios.gestionar'),
         ('ADMINISTRADOR',         'admin.auditoria.ver'),
+        ('ADMINISTRADOR',         'cortes.configurar'),
+        ('ADMINISTRADOR',         'reportes.exportar_borrador_word'),
         ('ANALISTA_UPP',          'admin.usuarios.ver'),
         ('ANALISTA_UPP',          'admin.auditoria.ver'),
         ('ANALISTA_UPP',          'cortes.configurar'),
