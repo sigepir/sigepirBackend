@@ -20,4 +20,8 @@
     <ProjectReference Include="..\PNSR.SGPI.Infrastructure\PNSR.SGPI.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="PNSR.SGPI.Integration.Tests" />
+  </ItemGroup>
+
 </Project>

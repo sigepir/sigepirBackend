@@ -11,8 +11,17 @@ namespace PNSR.SGPI.Api.Controllers;
 [Route("api/v1")]
 public sealed class AuthMenusController(
     IAuthService authService,
-    IValidator<LoginRequest> loginValidator) : ControllerBase
+    IValidator<LoginRequest> loginValidator,
+    IValidator<SolicitarRecuperacionClaveRequest> recuperarValidator,
+    IValidator<RestablecerClaveRequest> restablecerValidator) : ControllerBase
 {
+    [HttpGet("auth/captcha")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public ActionResult<CaptchaResponse> GetCaptcha()
+        => Ok(authService.GenerarCaptcha());
+
     [HttpPost("auth/login")]
     [AllowAnonymous]
     [EnableRateLimiting("auth")]
@@ -20,6 +29,28 @@ public sealed class AuthMenusController(
     {
         await loginValidator.ValidateAndThrowAsync(request, ct);
         return Ok(await authService.LoginAsync(request, ct));
+    }
+
+    [HttpPost("auth/recuperar-clave")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    public async Task<ActionResult<RecuperacionClaveResponse>> SolicitarRecuperacion(
+        [FromBody] SolicitarRecuperacionClaveRequest request,
+        CancellationToken ct)
+    {
+        await recuperarValidator.ValidateAndThrowAsync(request, ct);
+        return Ok(await authService.SolicitarRecuperacionClaveAsync(request, ct));
+    }
+
+    [HttpPost("auth/restablecer-clave")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    public async Task<ActionResult<RecuperacionClaveResponse>> RestablecerClave(
+        [FromBody] RestablecerClaveRequest request,
+        CancellationToken ct)
+    {
+        await restablecerValidator.ValidateAndThrowAsync(request, ct);
+        return Ok(await authService.RestablecerClaveAsync(request, ct));
     }
 
     [HttpPost("auth/refresh")]

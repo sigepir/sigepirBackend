@@ -142,6 +142,13 @@ public sealed class AlertasReportesArchivosAdminController(
             var lote = await sincronizacionService.EjecutarSyncAsync(fuenteCodigo, stream, ct, csvFile?.FileName);
             if (lote.Estado == "FALLIDO")
                 return StatusCode(StatusCodes.Status502BadGateway, lote);
+            if (string.Equals(fuenteCodigo.Trim(), "SSP", StringComparison.OrdinalIgnoreCase))
+            {
+                // Mantener alineado el snapshot nacional del Geovisor tras una sincronización manual SSP (Admin/UPP)
+                var monitoreoSvc = HttpContext.RequestServices.GetService<IPnsrMonitoreoService>();
+                if (monitoreoSvc is not null)
+                    await monitoreoSvc.RefreshCarteraNacionalAsync(tipo: 1, ct);
+            }
             return Accepted(lote);
         }
         finally

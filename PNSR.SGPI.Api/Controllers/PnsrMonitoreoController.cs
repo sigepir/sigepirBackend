@@ -1,8 +1,11 @@
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using PNSR.SGPI.Application.DTOs.Ssp;
 using PNSR.SGPI.Application.Interfaces;
+using PNSR.SGPI.Infrastructure.Configuration;
+using PNSR.SGPI.Infrastructure.Services;
 
 namespace PNSR.SGPI.Api.Controllers;
 
@@ -16,7 +19,10 @@ namespace PNSR.SGPI.Api.Controllers;
 [Route("api/v1/pnsr")]
 [AllowAnonymous]
 [Produces("application/json")]
-public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoService) : ControllerBase
+public sealed class PnsrMonitoreoController(
+    IPnsrMonitoreoService monitoreoService,
+    IOptions<SspOptions> sspOptions,
+    TimeProvider timeProvider) : ControllerBase
 {
     /// <summary>
     /// Obtiene TODOS los proyectos del país (sin paginación) en el formato original del SSP-MVCS, enriquecidos con Riesgos, Priorizados, Compromisos y Obras Paralizadas.
@@ -35,10 +41,10 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
     /// ### Rendimiento y frescura de datos
     /// - **Caché L1 pre-serializada (`byte[]` UTF-8) + `ETag`/`304 Not Modified`:** responde desde RAM en **&lt; 20 ms** comprimido con Brotli/Gzip. Si el cliente envía `If-None-Match` y no hubo cambios, responde `304 Not Modified` (0 bytes).
     /// - **Caché L2 persistente en SQL Server (`[Ext].[CacheSspMonitoreoRaw]`):** sobrevive reinicios de IIS/servidor sin obligar al usuario a esperar al SSP externo.
-    /// - **Refresco automático SSP:** un worker en segundo plano actualiza `tipo=1` cada **10 minutos** (configurable en `SspApi:MonitoreoRefreshMinutes`).
+    /// - **Sincronización programada SSP (2 ventanas diarias):** un worker en segundo plano actualiza la cartera y el snapshot `tipo=1` únicamente a las **06:00 a. m.** y **01:20 p. m.** (hora de Perú, `SspApi:SyncScheduleTimes`). Fuera de esos horarios se sirve el 100 % de las consultas desde RAM/SQL Server sin llamar al SSP externo.
     /// - **Frescura en tiempo real (0 s) de datos locales:** cualquier cambio en riesgos, priorizados, compromisos, fichas de destrabe o alertas invalida la caché al instante.
     /// - **Detalle automático (`incluirDetalle`):** si se omite, vale `false` en carga nacional (`idProyecto == null`, ideal para pines) y `true` cuando se consulta un proyecto puntual (`idProyecto != null`, clic en un pin).
-    /// - **Cabeceras de diagnóstico:** `ETag`, `X-Data-Source` (`MEMORY_L1` | `SQL_L2` | `SSP_LIVE`), `X-Ssp-Updated-At`, `X-Total-Count` y `Server-Timing`.
+    /// - **Cabeceras de diagnóstico:** `ETag`, `X-Data-Source` (`MEMORY_L1` | `SQL_L2` | `SSP_LIVE`), `X-Ssp-Updated-At`, `X-Ssp-Next-Update-At`, `X-Total-Count` y `Server-Timing`.
     /// </remarks>
     /// <param name="tipo">Sección SSP (1 = Datos Generales y Ubicación, 2 = Financiamiento, 3 = Contratos, 4 = Avances, 5 = Liquidación, 6 = Adelantos, 7 = Cartas Fianza, 8 = Valorizaciones, 9 = Ampliaciones, 10 = Metas). Por defecto: 1.</param>
     /// <param name="idProyecto">Opcional. ID interno del proyecto en SSP. Si se omite, devuelve TODOS los proyectos del país sin paginación.</param>
@@ -98,10 +104,12 @@ public sealed class PnsrMonitoreoController(IPnsrMonitoreoService monitoreoServi
 
         var result = await monitoreoService.GetMonitoreoSspEnriquecidoRawAsync(tipo, idProyecto, filter, ct);
 
+        var nextUpdateUtc = SspSyncScheduleHelper.GetNextScheduledRunUtc(timeProvider.GetUtcNow(), sspOptions.Value);
         Response.Headers.ETag = result.ETag;
         Response.Headers.CacheControl = "private, no-cache";
         Response.Headers["X-Data-Source"] = result.DataSource;
         Response.Headers["X-Ssp-Updated-At"] = result.SspUpdatedAtUtc.ToString("O");
+        Response.Headers["X-Ssp-Next-Update-At"] = nextUpdateUtc.ToString("O");
         Response.Headers["X-Total-Count"] = result.TotalCount.ToString();
         Response.Headers["Server-Timing"] = $"total;dur={result.ElapsedMs}";
 

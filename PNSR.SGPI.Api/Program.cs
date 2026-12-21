@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.OpenApi;
+using PNSR.SGPI.Api.Logging;
 using PNSR.SGPI.Api.Middleware;
 using PNSR.SGPI.Api.Services;
 using PNSR.SGPI.Application.Interfaces;
@@ -19,8 +20,10 @@ using PNSR.SGPI.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Servicios Web API, ProblemDetails (RFC 9457), HealthChecks y Contexto de Usuario
+// 1. Servicios Web API, ProblemDetails (RFC 9457), HealthChecks, Logging diario rotativo y Contexto de Usuario
 builder.Services.AddHttpContextAccessor();
+builder.Services.Configure<FileLoggingOptions>(builder.Configuration.GetSection(FileLoggingOptions.SectionName));
+builder.Services.AddSingleton<ILoggerProvider, DailyRollingFileLoggerProvider>();
 builder.Services.AddScoped<ICurrentUserService, HttpCurrentUserService>();
 builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, ForbiddenAuditAuthorizationMiddlewareResultHandler>();
 
@@ -100,7 +103,7 @@ builder.Services.AddCors(options =>
             .WithOrigins(allowedCorsOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .WithExposedHeaders("X-Correlation-Id", "X-Verification-Code", "X-Content-Sha256", "ETag", "X-Data-Source", "X-Ssp-Updated-At", "X-Total-Count", "Server-Timing")
+            .WithExposedHeaders("X-Correlation-Id", "X-Verification-Code", "X-Content-Sha256", "ETag", "X-Data-Source", "X-Ssp-Updated-At", "X-Ssp-Next-Update-At", "X-Total-Count", "Server-Timing")
             .AllowCredentials();
     });
 });
