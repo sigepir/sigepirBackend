@@ -188,23 +188,9 @@ public sealed class MvcsSchemaAndAdaptersTests
     }
 
     [Fact]
-    public async Task SeaceOcdsClient_ParseOeceBulkAsync_ParsesCsvAndOcdsJsonForTargetCuis()
+    public async Task SeaceOcdsClient_ParseOcdsZipOrJsonStreamAsync_ParsesOcdsJsonAndZipForTargetCuis()
     {
-        var client = new SeaceOcdsClient(null!, NullLogger<SeaceOcdsClient>.Instance);
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "2410777" };
-
-        var csv = """
-            NOMENCLATURA,DESCRIPCION,NUM_CONTRATO,PROVEEDOR,RUC,MONTO_CONTRATADO,ESTADO_PROCESO,FECHA_CONVOCATORIA
-            LP-SM-12-2026-PNSR-1,"SALDO DE OBRA CUI 2410777 PALMA DERECHA",CTR-045-2026,"CONSORCIO AGUA RURAL",20601234567,3450000.50,Adjudicado,2026-10-15
-            LP-SM-99-2026-OTRO-1,"OTRA OBRA CUI 2999999 NO PERTENECE",CTR-999-2026,"OTRO PROVEEDOR",20111111111,100000.00,Convocado,2026-11-01
-            """;
-
-        await using var csvStream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
-        var csvItems = await client.ParseOeceBulkAsync(csvStream, "oece_2026.csv", targets);
-        var csvRow = Assert.Single(csvItems);
-        Assert.Equal("2410777", csvRow.Cui);
-        Assert.Equal("CTR-045-2026", csvRow.CodigoContrato);
-        Assert.Equal(3450000.50m, csvRow.MontoContratado);
 
         var ocdsJson = """
             {
@@ -213,21 +199,50 @@ public sealed class MvcsSchemaAndAdaptersTests
                   "compiledRelease": {
                     "ocid": "ocds-dgv273-seacev3-2026-123",
                     "planning": { "budget": { "projectID": "2410777" } },
-                    "tender": { "title": "AS-SM-08-2026-PNSR-1", "status": "complete", "tenderPeriod": { "startDate": "2026-09-01T00:00:00Z" } },
+                    "tender": {
+                      "title": "AS-SM-08-2026-PNSR-1",
+                      "status": "complete",
+                      "tenderPeriod": { "startDate": "2026-09-01T00:00:00Z" },
+                      "documents": [{ "url": "https://prodapp2.seace.gob.pe/seacebus-uiwd-pub/ficha/123" }]
+                    },
                     "awards": [{ "date": "2026-10-10T00:00:00Z", "value": { "amount": 1250000.00 }, "suppliers": [{ "id": "PE-RUC-20555555555", "name": "CONSTRUCTORA ANDINA SAC" }] }]
+                  }
+                },
+                {
+                  "compiledRelease": {
+                    "ocid": "ocds-dgv273-seacev3-2026-999",
+                    "planning": { "budget": { "projectID": "2999999" } },
+                    "tender": { "title": "LP-SM-99-2026-OTRO-1", "status": "active" }
                   }
                 }
               ]
             }
             """;
 
+        // 1. JSON directo
         await using var jsonStream = new MemoryStream(Encoding.UTF8.GetBytes(ocdsJson));
-        var jsonItems = await client.ParseOeceBulkAsync(jsonStream, "oece_2026.json", targets);
+        var jsonItems = await SeaceOcdsClient.ParseOcdsZipOrJsonStreamAsync(jsonStream, targets);
         var jsonRow = Assert.Single(jsonItems);
         Assert.Equal("2410777", jsonRow.Cui);
         Assert.Equal("AS-SM-08-2026-PNSR-1", jsonRow.Nomenclatura);
         Assert.Equal("20555555555", jsonRow.RucEjecutor);
         Assert.Equal(1250000.00m, jsonRow.MontoContratado);
+        Assert.Equal("https://prodapp2.seace.gob.pe/seacebus-uiwd-pub/ficha/123", jsonRow.UrlProceso);
+
+        // 2. Paquete ZIP oficial OECE conteniendo archivo .json OCDS
+        await using var zipMs = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(zipMs, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var entry = archive.CreateEntry("seace_v3-2026-12.json");
+            await using var entryStream = entry.Open();
+            await entryStream.WriteAsync(Encoding.UTF8.GetBytes(ocdsJson));
+        }
+        zipMs.Position = 0;
+
+        var zipItems = await SeaceOcdsClient.ParseOcdsZipOrJsonStreamAsync(zipMs, targets);
+        var zipRow = Assert.Single(zipItems);
+        Assert.Equal("2410777", zipRow.Cui);
+        Assert.Equal("CONSTRUCTORA ANDINA SAC", zipRow.Ejecutor);
     }
 
     private sealed class StubCurrentUser : ICurrentUserService
