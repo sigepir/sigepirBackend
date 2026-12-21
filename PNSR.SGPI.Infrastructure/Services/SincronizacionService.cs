@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -122,9 +123,12 @@ public sealed class SincronizacionService(
             IReadOnlyList<SspProjectPayload>? sspItems = null;
             IReadOnlyList<MefPresupuestoPayload>? ssiMefRecords = null;
             IReadOnlyList<SigaContratoProcesoPayload>? sigaRecords = null;
-            IReadOnlyList<SeaceContratoPayload>? seaceBulkRecords = null;
+            SeaceOeceSyncResult? seaceOeceResult = null;
             if (cod == "SSP")
             {
+                // En sincronización explícita (manual por Admin/UPP o ventana programada 06:00/13:20)
+                // invalidamos el caché en RAM del cliente SSP para garantizar consulta real en vivo.
+                memoryCache.Remove(ExternalServices.Ssp.SspMonitoreoSspClient.CacheKey);
                 sspItems = await sspClient.FetchProjectsAsync(null, ct);
                 if (sspItems.Count == 0)
                     throw new InvalidOperationException("La fuente oficial SSP no retornó proyectos activos.");
@@ -160,16 +164,38 @@ public sealed class SincronizacionService(
                 var cuis = await db.ProyectoGestiones.AsNoTracking().Where(p => p.Activo).Select(p => p.Cui).Distinct().ToListAsync(ct);
                 sigaRecords = await sigaOgeiClient.FetchContratosProcesosAsync(cuis, anio, ct);
             }
-            else if (cod == "SEACE_OECE" && csvStream is not null)
+            else if (cod == "SEACE_OECE")
             {
-                var targetCuis = (await db.ProyectoGestiones.AsNoTracking()
+                var proyectosCuis = await db.ProyectoGestiones.AsNoTracking()
                     .Where(p => p.Activo)
                     .Select(p => p.Cui)
                     .Distinct()
-                    .ToListAsync(ct))
+                    .ToListAsync(ct);
+
+                var destrabeCuis = await db.DestrabeFichas.AsNoTracking()
+                    .Select(f => f.Cui)
+                    .Distinct()
+                    .ToListAsync(ct);
+
+                var targetCuis = proyectosCuis.Concat(destrabeCuis)
+                    .Where(c => !string.IsNullOrWhiteSpace(c))
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-                seaceBulkRecords = await seaceClient.ParseOeceBulkAsync(csvStream, fileName, targetCuis, ct);
+                var lastSuccessfulSha = await db.LotesCarga.AsNoTracking()
+                    .Where(l => l.FuenteId == fuente.FuenteId
+                        && l.EstadoLote != null && l.EstadoLote.Codigo == "EXITOSO"
+                        && l.RegistrosAplicados > 0
+                        && l.HashArchivo != null && l.HashArchivo != "")
+                    .OrderByDescending(l => l.LoteCargaId)
+                    .Select(l => l.HashArchivo)
+                    .FirstOrDefaultAsync(ct);
+
+                var lookbackMonths = string.IsNullOrWhiteSpace(lastSuccessfulSha) ? 6 : 2;
+                seaceOeceResult = await seaceClient.FetchLatestOecePackagesAsync(
+                    targetCuis,
+                    lastSuccessfulSha,
+                    lookbackMonths,
+                    ct);
             }
 
             db.Database.SetCommandTimeout(120);
@@ -288,7 +314,7 @@ public sealed class SincronizacionService(
                             if (item.RitmoSemanal.HasValue)
                                 existingCache.RitmoSemanal = item.RitmoSemanal;
                             existingCache.FechaTerminoVigente = item.FechaTerminoVigente;
-                            existingCache.ContratoJson = item.ContratoJson ?? existingCache.ContratoJson;
+                            existingCache.ContratoJson = MergeSspPreservingSeace(item.ContratoJson, existingCache.ContratoJson);
                             existingCache.Latitud = lat ?? existingCache.Latitud;
                             existingCache.Longitud = lng ?? existingCache.Longitud;
                             existingCache.FechaCorte = item.FechaCorte;
@@ -590,18 +616,35 @@ public sealed class SincronizacionService(
                 }
                 else if (cod == "SEACE_OECE")
                 {
-                    if (seaceBulkRecords is not null)
+                    var res = seaceOeceResult ?? new SeaceOeceSyncResult([], null, 0, 0, "Sin resultado OECE.");
+                    lote.HashArchivo = res.CompositeSha;
+                    lote.Detalle = res.Resumen;
+                    lote.RegistrosLeidos = res.Contratos.Count;
+
+                    var aplicados = 0;
+                    if (res.Contratos.Count > 0)
                     {
-                        var byCui = seaceBulkRecords
+                        var byCui = res.Contratos
                             .GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
                             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
+                        // 1. Persistir procesos SEACE/OECE en todos los proyectos coincidentes de CacheSspProyectos
+                        var caches = await db.CacheSspProyectos
+                            .Where(c => byCui.Keys.Contains(c.Cui))
+                            .ToListAsync(ct);
+
+                        foreach (var cache in caches)
+                        {
+                            if (!byCui.TryGetValue(cache.Cui, out var contratos) || contratos.Count == 0) continue;
+                            cache.ContratoJson = MergeSeaceIntoContratoJson(cache.ContratoJson, contratos, today, res.FechaPaquete);
+                            aplicados += contratos.Count;
+                        }
+
+                        // 2. Actualizar también App.DestrabeFichas si el CUI tiene ficha de obra paralizada
                         var fichas = await db.DestrabeFichas
                             .Where(f => byCui.Keys.Contains(f.Cui))
                             .ToListAsync(ct);
 
-                        lote.RegistrosLeidos = seaceBulkRecords.Count;
-                        var aplicados = 0;
                         foreach (var ficha in fichas)
                         {
                             if (!byCui.TryGetValue(ficha.Cui, out var contratos) || contratos.Count == 0) continue;
@@ -612,70 +655,51 @@ public sealed class SincronizacionService(
                                 procesos = contratos
                             });
                             ficha.FechaActualizacion = today;
-                            aplicados++;
                         }
-
-                        lote.RegistrosAplicados = aplicados;
-                        lote.EstadoLoteId = estExitoso.EstadoLoteId;
                     }
-                    else
-                    {
-                        var saldosCuis = await db.ProyectoGestiones.AsNoTracking()
-                            .Where(p => p.Activo && p.EsSaldoObra)
-                            .Select(p => p.Cui)
-                            .Take(50)
-                            .ToListAsync(ct);
 
-                        var leidos = 0;
-                        var aplicados = 0;
-                        foreach (var cui in saldosCuis)
-                        {
-                            var contratos = await seaceClient.FetchContractsByCuiAsync(cui, ct);
-                            leidos += contratos.Count;
-                            if (contratos.Count == 0) continue;
-
-                            var ficha = await db.DestrabeFichas.FirstOrDefaultAsync(f => f.Cui == cui, ct);
-                            if (ficha is not null)
-                            {
-                                ficha.ProcesoSeleccionJson = JsonSerializer.Serialize(new
-                                {
-                                    fuente = "SEACE_OECE",
-                                    fechaActualizacion = today.ToString("yyyy-MM-dd"),
-                                    procesos = contratos
-                                });
-                                ficha.FechaActualizacion = today;
-                                aplicados++;
-                            }
-                        }
-
-                        lote.RegistrosLeidos = leidos;
-                        lote.RegistrosAplicados = aplicados;
-                        lote.EstadoLoteId = estExitoso.EstadoLoteId;
-                    }
+                    lote.RegistrosAplicados = aplicados;
+                    lote.EstadoLoteId = estExitoso.EstadoLoteId;
                 }
                 else if (cod == "SIGA_OGEI")
                 {
                     var items = sigaRecords ?? [];
-                    var byCui = items.GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-
-                    var fichas = await db.DestrabeFichas
-                        .Where(f => byCui.Keys.Contains(f.Cui))
-                        .ToListAsync(ct);
-
                     lote.RegistrosLeidos = items.Count;
                     var aplicados = 0;
-                    foreach (var ficha in fichas)
+
+                    if (items.Count > 0)
                     {
-                        if (!byCui.TryGetValue(ficha.Cui, out var procesos) || procesos.Count == 0) continue;
-                        ficha.ProcesoSeleccionJson = JsonSerializer.Serialize(new
+                        var byCui = items.GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
+                            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+                        // 1. Persistir contratos/órdenes SIGA en todos los proyectos coincidentes de CacheSspProyectos
+                        var caches = await db.CacheSspProyectos
+                            .Where(c => byCui.Keys.Contains(c.Cui))
+                            .ToListAsync(ct);
+
+                        foreach (var cache in caches)
                         {
-                            fuente = "SIGA_OGEI",
-                            fechaActualizacion = today.ToString("yyyy-MM-dd"),
-                            procesos
-                        });
-                        ficha.FechaActualizacion = today;
-                        aplicados++;
+                            if (!byCui.TryGetValue(cache.Cui, out var procesos) || procesos.Count == 0) continue;
+                            cache.ContratoJson = MergeExternalNodeIntoContratoJson(cache.ContratoJson, "sigaOgei", "SIGA_OGEI", procesos, today);
+                            aplicados += procesos.Count;
+                        }
+
+                        // 2. Actualizar también App.DestrabeFichas si el CUI tiene ficha de obra paralizada
+                        var fichas = await db.DestrabeFichas
+                            .Where(f => byCui.Keys.Contains(f.Cui))
+                            .ToListAsync(ct);
+
+                        foreach (var ficha in fichas)
+                        {
+                            if (!byCui.TryGetValue(ficha.Cui, out var procesos) || procesos.Count == 0) continue;
+                            ficha.ProcesoSeleccionJson = JsonSerializer.Serialize(new
+                            {
+                                fuente = "SIGA_OGEI",
+                                fechaActualizacion = today.ToString("yyyy-MM-dd"),
+                                procesos
+                            });
+                            ficha.FechaActualizacion = today;
+                        }
                     }
 
                     lote.RegistrosAplicados = aplicados;
@@ -687,7 +711,8 @@ public sealed class SincronizacionService(
                 }
 
                 lote.FechaFin = timeProvider.GetUtcNow();
-                lote.Detalle = $"Lote completado: {lote.RegistrosAplicados}/{lote.RegistrosLeidos} registros aplicados.";
+                if (string.IsNullOrWhiteSpace(lote.Detalle))
+                    lote.Detalle = $"Lote completado: {lote.RegistrosAplicados}/{lote.RegistrosLeidos} registros aplicados.";
 
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
@@ -799,5 +824,76 @@ public sealed class SincronizacionService(
 
         if (added > 0)
             await db.SaveChangesAsync(ct);
+    }
+
+    private static string MergeSeaceIntoContratoJson<T>(
+        string? existingJson,
+        IReadOnlyList<T> contratos,
+        DateOnly today,
+        DateOnly? fechaPaquete = null)
+        => MergeExternalNodeIntoContratoJson(existingJson, "seaceOece", "SEACE_OECE", contratos, today, fechaPaquete);
+
+    private static string MergeExternalNodeIntoContratoJson<T>(
+        string? existingJson,
+        string nodeKey,
+        string fuenteCodigo,
+        IReadOnlyList<T> procesos,
+        DateOnly today,
+        DateOnly? fechaPaquete = null)
+    {
+        JsonObject root;
+        try
+        {
+            root = !string.IsNullOrWhiteSpace(existingJson) && JsonNode.Parse(existingJson) is JsonObject obj
+                ? obj
+                : new JsonObject();
+        }
+        catch
+        {
+            root = new JsonObject();
+        }
+
+        root[nodeKey] = JsonSerializer.SerializeToNode(new
+        {
+            fuente = fuenteCodigo,
+            fechaActualizacion = today.ToString("yyyy-MM-dd"),
+            fechaPaquete = (fechaPaquete ?? today).ToString("yyyy-MM-dd"),
+            procesos
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        return root.ToJsonString();
+    }
+
+    private static string? MergeSspPreservingSeace(string? incomingSspJson, string? existingJson)
+    {
+        if (string.IsNullOrWhiteSpace(incomingSspJson))
+            return existingJson;
+
+        if (string.IsNullOrWhiteSpace(existingJson)
+            || (!existingJson.Contains("\"seaceOece\"", StringComparison.Ordinal)
+                && !existingJson.Contains("\"sigaOgei\"", StringComparison.Ordinal)))
+        {
+            return incomingSspJson;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(existingJson) is JsonObject existingObj
+                && JsonNode.Parse(incomingSspJson) is JsonObject incomingObj)
+            {
+                foreach (var key in new[] { "seaceOece", "sigaOgei" })
+                {
+                    if (existingObj.TryGetPropertyValue(key, out var extNode) && extNode is not null)
+                        incomingObj[key] = extNode.DeepClone();
+                }
+                return incomingObj.ToJsonString();
+            }
+        }
+        catch
+        {
+            // Mantener incomingSspJson si el JSON previo estuviera corrupto
+        }
+
+        return incomingSspJson;
     }
 }

@@ -57,8 +57,8 @@ public sealed class PnsrMonitoreoService(
     private const int SspParallelBatchPages = 2;
     private const int SspInternalMaxPages = 40;
     private static readonly TimeSpan SspFetchOverallTimeout = TimeSpan.FromSeconds(120);
-    private static readonly TimeSpan L1PreSerializedTtl = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan L1RawSspTtl = TimeSpan.FromHours(2);
+    private static readonly TimeSpan L1PreSerializedTtl = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan L1RawSspTtl = TimeSpan.FromHours(12);
     private static readonly JsonSerializerOptions CompactJsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = false
@@ -402,19 +402,27 @@ public sealed class PnsrMonitoreoService(
         bool bypassCache,
         CancellationToken ct)
     {
+        // Respetar política anti-saturación SSP: si AllowGeovisorBypassCache es false,
+        // el Geovisor nunca puede forzar llamadas en vivo fuera de las ventanas 06:00 y 13:20.
+        var effectiveBypass = bypassCache && sspOptionsAccessor.Value.AllowGeovisorBypassCache;
+
+        // Si solicitan un proyecto puntual de tipo=1, resolverlo desde el snapshot nacional en caché (0 llamadas a SSP)
+        if (idProyecto.HasValue && tipo == SspSeccionTipo.DatosGeneralesUbicacion && !effectiveBypass)
+        {
+            var national = await GetOrLoadSspPayloadAsync(tipo, idProyecto: null, bypassCache: false, ct);
+            var matched = national.Rows
+                .Where(r => TryReadIntNode(r, "idProyecto") == idProyecto.Value)
+                .ToList();
+            return new CachedSspPayload(matched, national.HashSha256, national.FetchedAtUtc, national.DataSource);
+        }
+
         var cacheKey = idProyecto.HasValue
             ? $"pnsr:ssp:raw:t={(int)tipo}:id={idProyecto.Value}"
             : $"pnsr:ssp:raw:t={(int)tipo}:all";
 
-        var now = timeProvider.GetUtcNow();
-        var freshTtl = GetSspFreshTtl();
-
-        // 1. Caché L1 en RAM
-        if (!bypassCache && memoryCache.TryGetValue(cacheKey, out CachedSspPayload? cached) && cached is not null)
+        // 1. Caché L1 en RAM (sin disparar refrescos fuera de las ventanas 06:00 y 13:20)
+        if (!effectiveBypass && memoryCache.TryGetValue(cacheKey, out CachedSspPayload? cached) && cached is not null)
         {
-            if (now - cached.FetchedAtUtc >= freshTtl)
-                TriggerBackgroundSspRefresh(cacheKey, tipo, idProyecto);
-
             return cached with { DataSource = "MEMORY_L1" };
         }
 
@@ -422,11 +430,11 @@ public sealed class PnsrMonitoreoService(
         await gate.WaitAsync(ct);
         try
         {
-            if (!bypassCache && memoryCache.TryGetValue(cacheKey, out cached) && cached is not null)
+            if (!effectiveBypass && memoryCache.TryGetValue(cacheKey, out cached) && cached is not null)
                 return cached with { DataSource = "MEMORY_L1" };
 
-            // 2. Caché L2 persistente en SQL Server (para consultas nacionales sin idProyecto)
-            if (!bypassCache && !idProyecto.HasValue)
+            // 2. Caché L2 persistente en SQL Server (sobrevive reinicios de IIS sin llamar al SSP)
+            if (!effectiveBypass && !idProyecto.HasValue)
             {
                 var l2 = await TryLoadL2SnapshotAsync((byte)tipo, ct);
                 if (l2 is not null)
@@ -436,15 +444,11 @@ public sealed class PnsrMonitoreoService(
                         AbsoluteExpirationRelativeToNow = L1RawSspTtl
                     });
 
-                    // Si el snapshot L2 supera el TTL fresco (10 min), disparar refresco en background sin bloquear
-                    if (now - l2.FetchedAtUtc >= freshTtl)
-                        TriggerBackgroundSspRefresh(cacheKey, tipo, idProyecto: null);
-
                     return l2;
                 }
             }
 
-            // 3. Descarga directa desde SSP-MVCS (primera carga histórica o bypassCache=true)
+            // 3. Descarga directa desde SSP-MVCS (solo si la caché L2 está vacía por primera vez o bypass habilitado)
             using var fetchCts = new CancellationTokenSource(SspFetchOverallTimeout);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, fetchCts.Token);
 

@@ -20,6 +20,12 @@ public sealed partial class OgeiSqlViewsClient(
     TimeProvider timeProvider,
     ILogger<OgeiSqlViewsClient> logger) : ISiafOgeiViewClient, ISigaOgeiViewClient
 {
+    bool ISiafOgeiViewClient.IsEnabled =>
+        options.Value.Enabled && !string.IsNullOrWhiteSpace(options.Value.ConnectionString);
+
+    bool ISigaOgeiViewClient.IsEnabled =>
+        options.Value.Enabled && !string.IsNullOrWhiteSpace(options.Value.EffectiveSigaConnectionString);
+
     public bool IsEnabled =>
         options.Value.Enabled && !string.IsNullOrWhiteSpace(options.Value.ConnectionString);
 
@@ -120,26 +126,26 @@ public sealed partial class OgeiSqlViewsClient(
         short anio,
         CancellationToken ct = default)
     {
-        if (!IsEnabled)
+        var cfg = options.Value;
+        var sigaConnStr = cfg.EffectiveSigaConnectionString;
+        if (!cfg.Enabled || string.IsNullOrWhiteSpace(sigaConnStr))
         {
-            logger.LogInformation("OgeiSqlViewsClient SIGA deshabilitado (OgeiDataViews:Enabled=false o ConnectionString vacío).");
+            logger.LogInformation("OgeiSqlViewsClient SIGA deshabilitado (OgeiDataViews:Enabled=false o SigaConnectionString/ConnectionString vacío).");
             return [];
         }
 
         var cuiSet = cuis.Where(c => Cui.TryCreate(c, out _)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (cuiSet.Count == 0) return [];
 
-        var cfg = options.Value;
         var sigaView = QuoteSafeViewName(cfg.SigaContratosProcesosView);
         var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
         var results = new List<SigaContratoProcesoPayload>();
 
-        await using var conn = new SqlConnection(cfg.ConnectionString);
+        await using var conn = new SqlConnection(sigaConnStr);
         await conn.OpenAsync(ct);
 
         var sql = $"""
-            SELECT Cui, AnioEje, TipoDocumento, NumeroContratoOrden, NomenclaturaProceso,
-                   Proveedor, MontoContratado, Estado, FechaInicio, FechaFin
+            SELECT *
             FROM {sigaView}
             WHERE AnioEje >= @AnioMin
             """;
@@ -147,6 +153,8 @@ public sealed partial class OgeiSqlViewsClient(
         await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = Math.Clamp(cfg.CommandTimeoutSeconds, 10, 300) };
         cmd.Parameters.Add("@AnioMin", SqlDbType.SmallInt).Value = (short)(anio - 1);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var hasRucCol = HasColumn(reader, "RucProveedor");
+
         while (await reader.ReadAsync(ct))
         {
             var cui = ReadString(reader, "Cui");
@@ -163,7 +171,8 @@ public sealed partial class OgeiSqlViewsClient(
                 Estado: ReadString(reader, "Estado") ?? "VIGENTE",
                 FechaInicio: ReadDateOnly(reader, "FechaInicio"),
                 FechaFin: ReadDateOnly(reader, "FechaFin"),
-                FechaCorte: today));
+                FechaCorte: today,
+                RucProveedor: hasRucCol ? ReadString(reader, "RucProveedor") : null));
         }
 
         return results;
@@ -177,6 +186,16 @@ public sealed partial class OgeiSqlViewsClient(
 
         var parts = clean.Split('.');
         return parts.Length == 2 ? $"[{parts[0]}].[{parts[1]}]" : $"[dbo].[{parts[0]}]";
+    }
+
+    private static bool HasColumn(SqlDataReader r, string col)
+    {
+        for (var i = 0; i < r.FieldCount; i++)
+        {
+            if (string.Equals(r.GetName(i), col, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private static string? ReadString(SqlDataReader r, string col)

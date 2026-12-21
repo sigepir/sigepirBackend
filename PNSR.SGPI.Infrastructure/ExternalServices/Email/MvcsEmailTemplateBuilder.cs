@@ -432,6 +432,77 @@ public sealed class MvcsEmailTemplateBuilder : IMvcsEmailTemplateBuilder
         return (subject, html, plain.ToString());
     }
 
+    public (string Subject, string HtmlBody, string PlainTextBody) BuildRecuperacionClave(MvcsRecuperacionClaveEmailModel model)
+    {
+        var subject = "[MVCS · PNSR] Código de recuperación de contraseña — SIGEPIR";
+        var baseUrl = NormalizeBaseUrl(model.FrontendBaseUrl);
+        var loginUrl = $"{baseUrl}/seguimiento/acceso";
+        var preheader = $"Tu código de verificación SIGEPIR es {model.CodigoVerificacion} (vigente por {model.MinutosVigencia} minutos).";
+
+        var body = new StringBuilder();
+        body.Append($"""
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:18px;">
+              <tr>
+                <td style="font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:{GrisEstructura};">
+                  <p style="margin:0 0 8px 0;">Estimado/a <strong>{Enc(model.NombreDestinatario)}</strong>{(string.IsNullOrWhiteSpace(model.CargoDestinatario) ? string.Empty : $" <span style=\"color:{GrisSecundario};font-size:13px;\">({Enc(model.CargoDestinatario)})</span>")},</p>
+                  <p style="margin:0;color:{GrisSecundario};font-size:14px;">
+                    Hemos recibido una solicitud para restablecer la contraseña de acceso a tu cuenta en el <strong>Sistema Georreferenciado de Seguimiento de Proyectos de Inversión y Riesgos (SIGEPIR)</strong>.
+                  </p>
+                </td>
+              </tr>
+            </table>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:{AzulSoft};border:1px solid #B6D6F6;border-radius:8px;margin-bottom:20px;">
+              <tr>
+                <td align="center" style="padding:20px 16px;">
+                  <div style="font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:{AzulInstitucionalDark};margin-bottom:8px;">
+                    CÓDIGO DE VERIFICACIÓN
+                  </div>
+                  <div style="font-family:'Consolas','Courier New',monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:{AzulInstitucionalDark};line-height:1.2;">
+                    {Enc(model.CodigoVerificacion)}
+                  </div>
+                  <div style="font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;color:{GrisSecundario};margin-top:8px;">
+                    Vigente durante <strong>{model.MinutosVigencia} minutos</strong> · De un solo uso
+                  </div>
+                </td>
+              </tr>
+            </table>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FFF7E6;border:1px solid #F6D58E;border-left:4px solid {RojoNacionalDark};border-radius:5px;margin-bottom:20px;">
+              <tr>
+                <td style="padding:10px 14px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12.5px;color:#7C4A03;line-height:1.5;">
+                  <strong>Aviso de seguridad:</strong> Si no solicitaste restablecer tu contraseña, ignora este mensaje. Nunca compartas este código con terceros.
+                </td>
+              </tr>
+            </table>
+            """);
+
+        body.Append(BuildPrimaryCtaButton("Ir a SIGEPIR para restablecer", loginUrl));
+
+        var html = WrapInMvcsShell(
+            preheader: preheader,
+            badgeText: "RECUPERACIÓN DE ACCESO",
+            title: "Restablecimiento de contraseña",
+            subtitle: "Código de verificación temporal · SIGEPIR",
+            logoUrl: model.LogoUrl,
+            innerHtml: body.ToString(),
+            frontendBaseUrl: baseUrl);
+
+        var plain = new StringBuilder();
+        plain.AppendLine("MINISTERIO DE VIVIENDA, CONSTRUCCIÓN Y SANEAMIENTO");
+        plain.AppendLine("PROGRAMA NACIONAL DE SANEAMIENTO RURAL (PNSR) — SIGEPIR");
+        plain.AppendLine(new string('=', 64));
+        plain.AppendLine($"Estimado/a {model.NombreDestinatario},");
+        plain.AppendLine();
+        plain.AppendLine($"Tu código de verificación para restablecer la contraseña es: {model.CodigoVerificacion}");
+        plain.AppendLine($"Vigencia: {model.MinutosVigencia} minutos (de un solo uso).");
+        plain.AppendLine();
+        plain.AppendLine($"Acceder a SIGEPIR: {loginUrl}");
+        plain.AppendLine("Si no solicitaste este cambio, ignora este correo.");
+
+        return (subject, html, plain.ToString());
+    }
+
     private static string WrapInMvcsShell(
         string preheader,
         string badgeText,

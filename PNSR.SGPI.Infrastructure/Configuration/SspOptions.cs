@@ -32,6 +32,15 @@ public sealed class SspOptions
     /// <summary>Límite de páginas por sincronización (configurable según el tamaño de cartera a sincronizar).</summary>
     public int MaxPagesGuard { get; set; } = 10;
 
-    /// <summary>Intervalo en minutos para refrescar en segundo plano el snapshot nacional SSP (tipo=1) del geovisor.</summary>
+    /// <summary>Intervalo heredado en minutos (mantenido por compatibilidad; las consultas programadas se rigen por SyncScheduleTimes).</summary>
     public int MonitoreoRefreshMinutes { get; set; } = 10;
+
+    /// <summary>Zona horaria oficial para las ventanas programadas de consulta SSP (Perú UTC-5).</summary>
+    public string SyncTimeZoneId { get; set; } = "America/Lima";
+
+    /// <summary>Horarios diarios exactos (HH:mm en hora Perú) permitidos para consultar automáticamente la API SSP.</summary>
+    public string[] SyncScheduleTimes { get; set; } = ["06:00", "13:20"];
+
+    /// <summary>Si es false (recomendado), el endpoint público del Geovisor ignora bypassCache=true para no saturar la API SSP.</summary>
+    public bool AllowGeovisorBypassCache { get; set; } = false;
 }

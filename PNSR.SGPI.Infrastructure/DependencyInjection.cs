@@ -163,7 +163,7 @@ public static class DependencyInjection
         {
             c.BaseAddress = new Uri(externalApis.SeaceUrl);
             c.DefaultRequestHeaders.Add("Accept", "application/json");
-            c.Timeout = TimeSpan.FromSeconds(30);
+            c.Timeout = TimeSpan.FromSeconds(120);
         });
         services.AddHttpClient("MefDatosAbiertosClient", c =>
         {

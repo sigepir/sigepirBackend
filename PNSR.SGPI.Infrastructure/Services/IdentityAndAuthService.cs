@@ -2,7 +2,11 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
@@ -25,10 +29,47 @@ public sealed class IdentityAndAuthService(
     JwtSettings jwtSettings,
     ICurrentUserService currentUser,
     IParameterCache parameterCache,
-    TimeProvider timeProvider) : IIdentityProvider, IAuthService
+    TimeProvider timeProvider,
+    IMemoryCache memoryCache,
+    IEmailSender emailSender,
+    IMvcsEmailTemplateBuilder emailTemplateBuilder,
+    IOptions<EmailOptions> emailOptions,
+    IOptions<SspOptions> sspOptions,
+    ILogger<IdentityAndAuthService> logger) : IIdentityProvider, IAuthService
 {
+    private const string CaptchaAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private const int CaptchaTtlSeconds = 180;
+    private const int ResetCodeTtlMinutes = 15;
+    private const int ResetCodeMaxAttempts = 5;
+
+    private sealed class PasswordResetState
+    {
+        public required long UsuarioId { get; init; }
+        public required string CodeHash { get; init; }
+        public int FailedAttempts { get; set; }
+    }
+
+    public CaptchaResponse GenerarCaptcha()
+    {
+        var chars = new char[5];
+        for (var i = 0; i < chars.Length; i++)
+        {
+            chars[i] = CaptchaAlphabet[RandomNumberGenerator.GetInt32(CaptchaAlphabet.Length)];
+        }
+        var code = new string(chars);
+        var captchaId = Guid.NewGuid().ToString("N");
+
+        memoryCache.Set(GetCaptchaCacheKey(captchaId), code, TimeSpan.FromSeconds(CaptchaTtlSeconds));
+
+        var svg = BuildCaptchaSvg(code);
+        var dataUrl = $"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}";
+        return new CaptchaResponse(captchaId, dataUrl, CaptchaTtlSeconds);
+    }
+
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken ct = default)
     {
+        ValidateCaptchaOrThrow(request.CaptchaId, request.CaptchaCodigo);
+
         var correo = request.Correo.Trim().ToLowerInvariant();
         var now = timeProvider.GetUtcNow();
 
@@ -111,6 +152,197 @@ public sealed class IdentityAndAuthService(
     {
         if (currentUser.UsuarioId is null) return;
         await RevokeAsync(currentUser.UsuarioId.Value, "LOGOUT", ct);
+    }
+
+    public async Task<RecuperacionClaveResponse> SolicitarRecuperacionClaveAsync(
+        SolicitarRecuperacionClaveRequest request,
+        CancellationToken ct = default)
+    {
+        ValidateCaptchaOrThrow(request.CaptchaId, request.CaptchaCodigo);
+
+        var correo = (request.Correo ?? string.Empty).Trim().ToLowerInvariant();
+        const string genericMsg = "Si el correo institucional se encuentra registrado y activo, hemos enviado un código de verificación de 6 dígitos (vigente por 15 minutos).";
+
+        var user = await db.Usuarios
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Correo.ToLower() == correo && u.Activo, ct);
+
+        if (user is null)
+        {
+            await LogSessionAuditAsync(null, correo, "PASSWORD_RESET_UNKNOWN", "Solicitud de recuperación para correo no registrado o inactivo.", ct);
+            return new RecuperacionClaveResponse(true, genericMsg);
+        }
+
+        var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        var state = new PasswordResetState
+        {
+            UsuarioId = user.UsuarioId,
+            CodeHash = VerificationCodeGenerator.ComputeSha256Hex(code),
+            FailedAttempts = 0
+        };
+        memoryCache.Set(GetResetCacheKey(correo), state, TimeSpan.FromMinutes(ResetCodeTtlMinutes));
+
+        var opts = emailOptions.Value;
+        var model = new MvcsRecuperacionClaveEmailModel(
+            NombreDestinatario: user.NombreCompleto,
+            CargoDestinatario: user.Cargo,
+            CodigoVerificacion: code,
+            MinutosVigencia: ResetCodeTtlMinutes,
+            FrontendBaseUrl: opts.FrontendBaseUrl,
+            LogoUrl: opts.LogoUrl);
+
+        var (subject, html, plain) = emailTemplateBuilder.BuildRecuperacionClave(model);
+        var sendResult = await emailSender.SendAsync(
+            new EmailMessage(user.Correo, user.NombreCompleto, subject, html, plain),
+            ct);
+
+        if (!sendResult.Success)
+        {
+            logger.LogError("No se pudo enviar correo de recuperación de clave a {Correo}: {Error}", user.Correo, sendResult.ErrorMessage);
+            throw new DomainRuleException("CORREO_NO_ENVIADO", "No se pudo enviar el correo de recuperación en este momento. Intente nuevamente o contacte a soporte TI.");
+        }
+
+        await LogSessionAuditAsync(user.UsuarioId, correo, "PASSWORD_RESET_REQUESTED", $"Código de recuperación enviado vía {sendResult.Mode}.", ct);
+        return new RecuperacionClaveResponse(true, genericMsg);
+    }
+
+    public async Task<RecuperacionClaveResponse> RestablecerClaveAsync(
+        RestablecerClaveRequest request,
+        CancellationToken ct = default)
+    {
+        var correo = (request.Correo ?? string.Empty).Trim().ToLowerInvariant();
+        var codigo = (request.Codigo ?? string.Empty).Trim();
+        var nuevaClave = request.NuevaClave ?? string.Empty;
+
+        ValidateStrongPasswordOrThrow(nuevaClave);
+
+        var cacheKey = GetResetCacheKey(correo);
+        if (!memoryCache.TryGetValue<PasswordResetState>(cacheKey, out var state) || state is null)
+        {
+            throw new DomainRuleException("CODIGO_EXPIRADO", "El código de verificación es inválido o ha expirado. Solicita uno nuevo.");
+        }
+
+        var expectedHash = state.CodeHash;
+        var actualHash = VerificationCodeGenerator.ComputeSha256Hex(codigo);
+        if (!string.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase))
+        {
+            state.FailedAttempts++;
+            if (state.FailedAttempts >= ResetCodeMaxAttempts)
+            {
+                memoryCache.Remove(cacheKey);
+                throw new DomainRuleException("CODIGO_BLOQUEADO", "Excediste el número máximo de intentos. Solicita un nuevo código de recuperación.");
+            }
+            throw new DomainRuleException("CODIGO_INVALIDO", "El código de verificación ingresado no es correcto.");
+        }
+
+        var user = await db.Usuarios.FirstOrDefaultAsync(u => u.UsuarioId == state.UsuarioId && u.Activo, ct)
+            ?? throw new DomainRuleException("USUARIO_NO_DISPONIBLE", "La cuenta no se encuentra activa.");
+
+        var now = timeProvider.GetUtcNow();
+        user.HashContrasena = HashPassword(nuevaClave);
+
+        var activeSessions = await db.Sesiones
+            .Where(s => s.UsuarioId == user.UsuarioId && s.FechaRevocacion == null)
+            .ToListAsync(ct);
+        foreach (var s in activeSessions)
+        {
+            s.FechaRevocacion = now;
+            s.MotivoRevocacion = "PASSWORD_RESET";
+        }
+
+        db.SesionAuditorias.Add(new SesionAuditoria
+        {
+            UsuarioId = user.UsuarioId,
+            CorreoIntento = correo,
+            EventoSesion = "PASSWORD_RESET_OK",
+            IpOrigen = currentUser.IpOrigen,
+            AgenteNavegador = currentUser.AgenteNavegador,
+            Detalle = "Contraseña restablecida mediante código enviado al correo institucional.",
+            FechaCreacion = now
+        });
+
+        await db.SaveChangesAsync(ct);
+        memoryCache.Remove(cacheKey);
+
+        return new RecuperacionClaveResponse(true, "Contraseña actualizada correctamente. Ya puedes iniciar sesión con tu nueva clave.");
+    }
+
+    private void ValidateCaptchaOrThrow(string? captchaId, string? captchaCodigo)
+    {
+        if (string.IsNullOrWhiteSpace(captchaId) || string.IsNullOrWhiteSpace(captchaCodigo))
+        {
+            throw new DomainRuleException("CAPTCHA_REQUERIDO", "Debes ingresar el código de verificación (CAPTCHA).");
+        }
+
+        var cacheKey = GetCaptchaCacheKey(captchaId.Trim());
+        var expected = memoryCache.Get<string>(cacheKey);
+        // Uso único: se elimina al validar para evitar ataques de repetición
+        memoryCache.Remove(cacheKey);
+
+        if (string.IsNullOrWhiteSpace(expected)
+            || !string.Equals(expected, captchaCodigo.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainRuleException("CAPTCHA_INVALIDO", "El código de verificación (CAPTCHA) es incorrecto o ha expirado. Intenta con uno nuevo.");
+        }
+    }
+
+    private static void ValidateStrongPasswordOrThrow(string password)
+    {
+        var valid = password.Length >= 10
+            && Regex.IsMatch(password, "[A-Z]")
+            && Regex.IsMatch(password, "[a-z]")
+            && Regex.IsMatch(password, "[0-9]")
+            && Regex.IsMatch(password, "[^A-Za-z0-9]");
+
+        if (!valid)
+        {
+            throw new DomainRuleException(
+                "CLAVE_DEBIL",
+                "La nueva contraseña debe tener al menos 10 caracteres, incluyendo mayúscula, minúscula, número y símbolo.");
+        }
+    }
+
+    private static string GetCaptchaCacheKey(string captchaId) => $"sigepir:captcha:{captchaId}";
+    private static string GetResetCacheKey(string correo) => $"sigepir:pwdreset:{correo}";
+
+    private static string BuildCaptchaSvg(string code)
+    {
+        var palette = new[] { "#084F91", "#0B6AC2", "#2B3341", "#B80C1A" };
+        var sb = new StringBuilder();
+        sb.Append("""<svg xmlns="http://www.w3.org/2000/svg" width="180" height="54" viewBox="0 0 180 54">""");
+        sb.Append("""<rect width="180" height="54" fill="#FFFFFF"/>""");
+
+        // Líneas de ruido sutiles
+        for (var i = 0; i < 5; i++)
+        {
+            var x1 = RandomNumberGenerator.GetInt32(0, 45);
+            var y1 = RandomNumberGenerator.GetInt32(6, 48);
+            var x2 = RandomNumberGenerator.GetInt32(135, 180);
+            var y2 = RandomNumberGenerator.GetInt32(6, 48);
+            var color = palette[RandomNumberGenerator.GetInt32(palette.Length)];
+            sb.Append($"""<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-opacity="0.22" stroke-width="1.4"/>""");
+        }
+
+        // Puntos de ruido
+        for (var i = 0; i < 18; i++)
+        {
+            var cx = RandomNumberGenerator.GetInt32(8, 172);
+            var cy = RandomNumberGenerator.GetInt32(6, 48);
+            sb.Append($"""<circle cx="{cx}" cy="{cy}" r="1.2" fill="#64748B" fill-opacity="0.35"/>""");
+        }
+
+        // Caracteres con rotación y desplazamiento leve
+        for (var i = 0; i < code.Length; i++)
+        {
+            var x = 22 + (i * 31) + RandomNumberGenerator.GetInt32(-2, 3);
+            var y = 36 + RandomNumberGenerator.GetInt32(-4, 5);
+            var rot = RandomNumberGenerator.GetInt32(-14, 15);
+            var color = palette[RandomNumberGenerator.GetInt32(palette.Length)];
+            sb.Append($"""<text x="{x}" y="{y}" fill="{color}" font-family="'Consolas','Courier New',monospace" font-size="27" font-weight="800" transform="rotate({rot} {x} {y})">{code[i]}</text>""");
+        }
+
+        sb.Append("</svg>");
+        return sb.ToString();
     }
 
     public async Task RevokeAsync(long usuarioId, string? motivo = null, CancellationToken ct = default)
@@ -315,6 +547,28 @@ public sealed class IdentityAndAuthService(
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
         var rolFront = activeRoles.FirstOrDefault()?.CodigoFront ?? "reg";
 
+        var sspUltimaActualizacion = await db.LotesCarga
+            .AsNoTracking()
+            .Where(l => l.Fuente != null && l.Fuente.Codigo == "SSP"
+                && l.EstadoLote != null && l.EstadoLote.Codigo == "EXITOSO")
+            .OrderByDescending(l => l.FechaFin ?? l.FechaInicio)
+            .Select(l => (DateTimeOffset?)(l.FechaFin ?? l.FechaInicio))
+            .FirstOrDefaultAsync(ct);
+
+        if (sspUltimaActualizacion is null)
+        {
+            sspUltimaActualizacion = await db.CacheSspMonitoreoRaw
+                .AsNoTracking()
+                .Where(c => c.TipoSeccion == 1)
+                .OrderByDescending(c => c.FechaActualizacionUtc)
+                .Select(c => (DateTimeOffset?)c.FechaActualizacionUtc)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var sspProximaActualizacion = SspSyncScheduleHelper.GetNextScheduledRunUtc(
+            timeProvider.GetUtcNow(),
+            sspOptions.Value);
+
         var perfil = new UsuarioPerfilDto(
             user.UsuarioId,
             user.Correo,
@@ -327,7 +581,15 @@ public sealed class IdentityAndAuthService(
             user.PreferenciaNav,
             user.EsCoordinador);
 
-        return new MeResponse(perfil, roleCodes, permSet, alcanceUnidades, allowedMenus, fechaCorte);
+        return new MeResponse(
+            perfil,
+            roleCodes,
+            permSet,
+            alcanceUnidades,
+            allowedMenus,
+            fechaCorte,
+            sspUltimaActualizacion,
+            sspProximaActualizacion);
     }
 
     private async Task LogSessionAuditAsync(long? userId, string correo, string evento, string detalle, CancellationToken ct)

@@ -347,52 +347,171 @@ public sealed class InviertePeClient(
 }
 
 /// <summary>
-/// Cliente público de Contrataciones Abiertas OECE / SEACE (OCDS + importador batch CSV/JSON/ZIP oficial).
+/// Cliente público oficial de Contrataciones Abiertas OECE / SEACE (paquetes mensuales JSON OCDS 1.1 vía /api/v1/files con validación SHA).
+/// Única fuente SEACE habilitada para producción: sin login, sin timeouts por CUI y sin pasos manuales.
 /// </summary>
 public sealed partial class SeaceOcdsClient(
     IHttpClientFactory httpClientFactory,
+    TimeProvider timeProvider,
     ILogger<SeaceOcdsClient> logger) : ISeaceClient
 {
-    public async Task<IReadOnlyList<SeaceContratoPayload>> FetchContractsByCuiAsync(string cui, CancellationToken ct = default)
+    private sealed record OeceMonthlyPackage(string Id, string JsonZipUrl, string? ShaUrl);
+
+    public async Task<SeaceOeceSyncResult> FetchLatestOecePackagesAsync(
+        IReadOnlySet<string> targetCuis,
+        string? lastCompositeSha = null,
+        int lookbackMonths = 2,
+        CancellationToken ct = default)
     {
-        if (!Cui.TryCreate(cui, out _)) return [];
-        try
+        if (targetCuis.Count == 0)
+            return new SeaceOeceSyncResult([], lastCompositeSha, 0, 0, "Sin CUIs objetivo para cruzar con OECE/SEACE.");
+
+        var monthsToInspect = Math.Clamp(lookbackMonths, 1, 12);
+        var client = httpClientFactory.CreateClient("SeaceClient");
+        var peruZone = ResolvePeruTimeZone();
+        var todayPeru = TimeZoneInfo.ConvertTime(timeProvider.GetUtcNow(), peruZone);
+
+        var years = new HashSet<int> { todayPeru.Year };
+        if (todayPeru.Month <= monthsToInspect)
+            years.Add(todayPeru.Year - 1);
+
+        var packages = new List<OeceMonthlyPackage>();
+        foreach (var year in years.OrderByDescending(y => y))
         {
-            var client = httpClientFactory.CreateClient("SeaceClient");
-            var response = await client.GetAsync($"contratos?cui={Uri.EscapeDataString(cui)}", ct);
-            if (!response.IsSuccessStatusCode) return [];
-            var items = await response.Content.ReadFromJsonAsync<List<SeaceContratoPayload>>(cancellationToken: ct);
-            return items ?? [];
+            try
+            {
+                using var response = await client.GetAsync($"files?sourceId=seace_v3&year={year}", ct);
+                if (!response.IsSuccessStatusCode)
+                {
+                    logger.LogWarning("OECE /files año {Year} respondió HTTP {Status}.", year, (int)response.StatusCode);
+                    continue;
+                }
+
+                using var doc = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+                if (doc is null || !doc.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                foreach (var item in results.EnumerateArray())
+                {
+                    var id = MefPublicDataClient.ReadString(item, "id");
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    if (!item.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Object) continue;
+                    var jsonUrl = MefPublicDataClient.ReadString(files, "json");
+                    if (string.IsNullOrWhiteSpace(jsonUrl)) continue;
+                    var shaUrl = MefPublicDataClient.ReadString(files, "sha");
+                    packages.Add(new OeceMonthlyPackage(id, jsonUrl, shaUrl));
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Error consultando catálogo mensual OECE para el año {Year}.", year);
+            }
         }
-        catch (Exception ex)
+
+        var selected = packages
+            .OrderByDescending(p => p.Id, StringComparer.OrdinalIgnoreCase)
+            .Take(monthsToInspect)
+            .ToList();
+
+        if (selected.Count == 0)
+            return new SeaceOeceSyncResult([], lastCompositeSha, 0, 0, "OECE no devolvió paquetes mensuales JSON OCDS disponibles.");
+
+        var latestPkgDate = ParsePackageDateFromId(selected[0].Id);
+
+        // 1. Verificar SHA remoto de cada paquete seleccionado antes de descargar ZIPs
+        var shaTokens = new List<string>(selected.Count);
+        foreach (var pkg in selected)
         {
-            logger.LogWarning(ex, "Error consultando Contrataciones Abiertas SEACE/OECE para CUI {Cui}", cui);
-            return [];
+            var shaVal = await FetchPackageShaAsync(client, pkg, ct);
+            shaTokens.Add($"{pkg.Id}:{shaVal}");
         }
+
+        var compositeSha = ComputeSha256Hex(string.Join('|', shaTokens));
+        if (!string.IsNullOrWhiteSpace(lastCompositeSha)
+            && string.Equals(lastCompositeSha, compositeSha, StringComparison.OrdinalIgnoreCase))
+        {
+            var ids = string.Join(", ", selected.Select(p => p.Id));
+            return new SeaceOeceSyncResult(
+                [],
+                compositeSha,
+                selected.Count,
+                0,
+                $"Sin cambios en OECE ({ids}); verificación SHA idéntica al último lote.",
+                latestPkgDate);
+        }
+
+        // 2. Descargar y parsear los ZIP JSON OCDS 1.1 seleccionados
+        var allMatches = new List<SeaceContratoPayload>();
+        var downloaded = 0;
+        foreach (var pkg in selected)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var zipResponse = await client.GetAsync(pkg.JsonZipUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (!zipResponse.IsSuccessStatusCode)
+                {
+                    logger.LogWarning("No se pudo descargar paquete OECE {Id} (HTTP {Status}).", pkg.Id, (int)zipResponse.StatusCode);
+                    continue;
+                }
+
+                await using var netStream = await zipResponse.Content.ReadAsStreamAsync(ct);
+                var matches = await ParseOcdsZipOrJsonStreamAsync(netStream, targetCuis, ct);
+                allMatches.AddRange(matches);
+                downloaded++;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Error descargando o procesando paquete JSON OCDS OECE {Id}.", pkg.Id);
+            }
+        }
+
+        // Deduplicar por (Cui, CodigoContrato) priorizando el registro con mayor detalle
+        var deduped = allMatches
+            .GroupBy(c => (c.Cui.ToUpperInvariant(), c.CodigoContrato.ToUpperInvariant()))
+            .Select(g => g
+                .OrderByDescending(x => x.MontoContratado > 0 ? 1 : 0)
+                .ThenByDescending(x => x.FechaBuenaPro.HasValue ? 1 : 0)
+                .ThenByDescending(x => !string.IsNullOrWhiteSpace(x.Ejecutor) ? 1 : 0)
+                .First())
+            .ToList();
+
+        var summary = $"Paquetes OECE JSON OCDS procesados: {downloaded}/{selected.Count} ({string.Join(", ", selected.Select(p => p.Id))}); {deduped.Count} procesos/contratos cruzados con CUIs SIGEPIR.";
+        return new SeaceOeceSyncResult(deduped, compositeSha, selected.Count, downloaded, summary, latestPkgDate);
     }
 
-    /// <summary>
-    /// Procesa archivos masivos oficiales descargados de Contrataciones Abiertas OECE / SEACE
-    /// en formato ZIP (conteniendo CSV o JSON OCDS 1.1), JSON OCDS o CSV plano, filtrando únicamente
-    /// los procesos/contratos correspondientes a los CUIs vigentes en SIGEPIR.
-    /// </summary>
-    public async Task<IReadOnlyList<SeaceContratoPayload>> ParseOeceBulkAsync(
-        Stream fileStream,
-        string? fileName,
+    private static DateOnly? ParsePackageDateFromId(string? packageId)
+    {
+        if (string.IsNullOrWhiteSpace(packageId)) return null;
+        // Formato esperado: seace_v3-YYYY-MM -> último día de ese mes (o 1 del mes si es el mes actual)
+        var parts = packageId.Split('-');
+        if (parts.Length >= 3
+            && int.TryParse(parts[^2], out var year)
+            && int.TryParse(parts[^1], out var month)
+            && year is >= 2015 and <= 2100
+            && month is >= 1 and <= 12)
+        {
+            return new DateOnly(year, month, 1);
+        }
+        return null;
+    }
+
+    internal static async Task<IReadOnlyList<SeaceContratoPayload>> ParseOcdsZipOrJsonStreamAsync(
+        Stream stream,
         IReadOnlySet<string> targetCuis,
         CancellationToken ct = default)
     {
         if (targetCuis.Count == 0) return [];
 
         using var ms = new MemoryStream();
-        await fileStream.CopyToAsync(ms, ct);
+        await stream.CopyToAsync(ms, ct);
         var bytes = ms.ToArray();
         if (bytes.Length == 0) return [];
 
-        var ext = Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant();
-        var isZip = ext == ".zip" || (bytes.Length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04);
         var results = new List<SeaceContratoPayload>();
-
+        var isZip = bytes.Length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04;
         if (isZip)
         {
             using var zipStream = new MemoryStream(bytes);
@@ -400,26 +519,34 @@ public sealed partial class SeaceOcdsClient(
             foreach (var entry in archive.Entries)
             {
                 ct.ThrowIfCancellationRequested();
-                var entryExt = Path.GetExtension(entry.Name).ToLowerInvariant();
-                if (entryExt is not (".csv" or ".json")) continue;
-
+                if (!entry.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
                 await using var entryStream = entry.Open();
-                if (entryExt == ".json")
-                    await ParseOcdsJsonStreamAsync(entryStream, targetCuis, results, ct);
-                else
-                    await ParseOeceCsvStreamAsync(entryStream, targetCuis, results, ct);
+                await ParseOcdsJsonStreamAsync(entryStream, targetCuis, results, ct);
             }
             return results;
         }
 
-        using var contentStream = new MemoryStream(bytes);
-        var looksJson = ext == ".json" || FirstNonWhitespaceByte(bytes) is (byte)'{' or (byte)'[';
-        if (looksJson)
-            await ParseOcdsJsonStreamAsync(contentStream, targetCuis, results, ct);
-        else
-            await ParseOeceCsvStreamAsync(contentStream, targetCuis, results, ct);
-
+        using var jsonStream = new MemoryStream(bytes);
+        await ParseOcdsJsonStreamAsync(jsonStream, targetCuis, results, ct);
         return results;
+    }
+
+    private async Task<string> FetchPackageShaAsync(HttpClient client, OeceMonthlyPackage pkg, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(pkg.ShaUrl)) return "no-sha";
+        try
+        {
+            using var resp = await client.GetAsync(pkg.ShaUrl, ct);
+            if (!resp.IsSuccessStatusCode) return $"http-{(int)resp.StatusCode}";
+            var content = (await resp.Content.ReadAsStringAsync(ct)).Trim();
+            return string.IsNullOrWhiteSpace(content) ? "empty-sha" : content;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "No se pudo consultar SHA para paquete OECE {Id}.", pkg.Id);
+            return "err-sha";
+        }
     }
 
     private static async Task ParseOcdsJsonStreamAsync(
@@ -451,17 +578,21 @@ public sealed partial class SeaceOcdsClient(
             var planning = release.TryGetProperty("planning", out var pl) && pl.ValueKind == JsonValueKind.Object ? pl : default;
             var title = tender.ValueKind == JsonValueKind.Object ? MefPublicDataClient.ReadString(tender, "title") : null;
             var desc = tender.ValueKind == JsonValueKind.Object ? MefPublicDataClient.ReadString(tender, "description") : null;
+            var budgetDesc = planning.ValueKind == JsonValueKind.Object && planning.TryGetProperty("budget", out var b0) && b0.ValueKind == JsonValueKind.Object
+                ? MefPublicDataClient.ReadString(b0, "description")
+                : null;
             var projectId = planning.ValueKind == JsonValueKind.Object && planning.TryGetProperty("budget", out var b) && b.ValueKind == JsonValueKind.Object
                 ? MefPublicDataClient.ReadString(b, "projectID")
                 : null;
 
-            var cui = ExtractMatchingCui(targetCuis, projectId, title, desc);
+            var cui = ExtractMatchingCui(targetCuis, projectId, title, desc, budgetDesc);
             if (cui is null) continue;
 
             var estadoProceso = tender.ValueKind == JsonValueKind.Object ? MefPublicDataClient.ReadString(tender, "status") : null;
             var fechaConv = tender.ValueKind == JsonValueKind.Object && tender.TryGetProperty("tenderPeriod", out var tp) && tp.ValueKind == JsonValueKind.Object
                 ? ParseDateOnly(MefPublicDataClient.ReadString(tp, "startDate"))
                 : null;
+            var urlProceso = ExtractFirstDocumentUrl(tender);
 
             DateOnly? fechaBuenaPro = null;
             string ejecutor = string.Empty;
@@ -495,6 +626,7 @@ public sealed partial class SeaceOcdsClient(
                     fIni = ParseDateOnly(MefPublicDataClient.ReadString(cp, "startDate"));
                     fFin = ParseDateOnly(MefPublicDataClient.ReadString(cp, "endDate"));
                 }
+                urlProceso = ExtractFirstDocumentUrl(c0) ?? urlProceso;
             }
 
             destination.Add(new SeaceContratoPayload(
@@ -509,76 +641,20 @@ public sealed partial class SeaceOcdsClient(
                 EstadoProceso: estadoProceso ?? "REGISTRADO",
                 FechaConvocatoria: fechaConv,
                 FechaBuenaPro: fechaBuenaPro,
-                UrlProceso: null));
+                UrlProceso: urlProceso));
         }
     }
 
-    private static async Task ParseOeceCsvStreamAsync(
-        Stream csvStream,
-        IReadOnlySet<string> targetCuis,
-        List<SeaceContratoPayload> destination,
-        CancellationToken ct)
+    private static string? ExtractFirstDocumentUrl(JsonElement container)
     {
-        using var reader = new StreamReader(csvStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
-        var headerLine = await reader.ReadLineAsync(ct);
-        if (string.IsNullOrWhiteSpace(headerLine)) return;
-
-        var sep = headerLine.Contains(';') && !headerLine.Contains(',') ? ';' : ',';
-        var headers = SplitCsvLine(headerLine, sep)
-            .Select((h, idx) => (Key: h.Trim().Trim('"').ToUpperInvariant(), Index: idx))
-            .GroupBy(x => x.Key)
-            .ToDictionary(g => g.Key, g => g.First().Index);
-
-        int Col(params string[] names)
+        if (container.ValueKind != JsonValueKind.Object) return null;
+        if (!container.TryGetProperty("documents", out var docs) || docs.ValueKind != JsonValueKind.Array) return null;
+        foreach (var doc in docs.EnumerateArray())
         {
-            foreach (var n in names)
-                if (headers.TryGetValue(n, out var idx)) return idx;
-            return -1;
+            var url = MefPublicDataClient.ReadString(doc, "url");
+            if (!string.IsNullOrWhiteSpace(url)) return url;
         }
-
-        var idxCui = Col("CUI", "CODIGO_UNICO", "COD_UNICO", "PROJECT_ID", "CODIGOPROYECTO");
-        var idxNom = Col("NOMENCLATURA", "PROCESO", "TENDER_TITLE", "DESCRIPCION_PROCESO");
-        var idxDesc = Col("DESCRIPCION", "OBJETO", "TENDER_DESCRIPTION", "DESCRIPCION_ITEM");
-        var idxContrato = Col("NUM_CONTRATO", "CODIGO_CONTRATO", "NRO_CONTRATO", "OCID", "CONTRACT_ID");
-        var idxProv = Col("PROVEEDOR", "CONTRATISTA", "EJECUTOR", "POSTOR_GANADOR", "SUPPLIER_NAME");
-        var idxRuc = Col("RUC", "RUC_PROVEEDOR", "RUC_CONTRATISTA", "SUPPLIER_ID");
-        var idxMonto = Col("MONTO_CONTRATADO", "MONTO_ADJUDICADO", "MONTO", "CONTRACT_VALUE", "MONTO_REFERENCIAL");
-        var idxEstado = Col("ESTADO_PROCESO", "ESTADO", "ESTADO_ITEM", "TENDER_STATUS");
-        var idxFConv = Col("FECHA_CONVOCATORIA", "FEC_CONVOCATORIA", "TENDER_START_DATE");
-        var idxFBuenaPro = Col("FECHA_BUENA_PRO", "FEC_BUENA_PRO", "AWARD_DATE");
-        var idxFIni = Col("FECHA_INICIO", "FEC_INICIO", "FECHA_SUSCRIPCION", "CONTRACT_START_DATE");
-        var idxFFin = Col("FECHA_FIN", "FEC_FIN", "FECHA_TERMINO", "CONTRACT_END_DATE");
-        var idxUrl = Col("URL", "URL_PROCESO", "ENLACE");
-
-        while (await reader.ReadLineAsync(ct) is { } line)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(line)) continue;
-
-            var cols = SplitCsvLine(line, sep);
-            string? Get(int i) => i >= 0 && i < cols.Count ? cols[i].Trim().Trim('"') : null;
-
-            var cui = ExtractMatchingCui(targetCuis, Get(idxCui), Get(idxNom), Get(idxDesc));
-            if (cui is null) continue;
-
-            decimal.TryParse(Get(idxMonto), NumberStyles.Number, CultureInfo.InvariantCulture, out var monto);
-            var nom = Get(idxNom);
-            var contrato = Get(idxContrato) ?? nom ?? "SEACE";
-
-            destination.Add(new SeaceContratoPayload(
-                Cui: cui,
-                CodigoContrato: contrato,
-                Ejecutor: Get(idxProv) ?? string.Empty,
-                RucEjecutor: Get(idxRuc),
-                MontoContratado: monto,
-                FechaInicio: ParseDateOnly(Get(idxFIni)),
-                FechaTermino: ParseDateOnly(Get(idxFFin)),
-                Nomenclatura: nom,
-                EstadoProceso: Get(idxEstado) ?? "REGISTRADO",
-                FechaConvocatoria: ParseDateOnly(Get(idxFConv)),
-                FechaBuenaPro: ParseDateOnly(Get(idxFBuenaPro)),
-                UrlProceso: Get(idxUrl)));
-        }
+        return null;
     }
 
     private static string? ExtractMatchingCui(IReadOnlySet<string> targetCuis, params string?[] candidates)
@@ -608,50 +684,20 @@ public sealed partial class SeaceOcdsClient(
         return null;
     }
 
-    private static byte FirstNonWhitespaceByte(byte[] bytes)
+    private static string ComputeSha256Hex(string input)
     {
-        foreach (var b in bytes)
-        {
-            if (b is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or 0xEF or 0xBB or 0xBF))
-                return b;
-        }
-        return 0;
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(input));
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static List<string> SplitCsvLine(string line, char sep)
+    private static TimeZoneInfo ResolvePeruTimeZone()
     {
-        var result = new List<string>();
-        var current = new StringBuilder();
-        var inQuotes = false;
-
-        for (var i = 0; i < line.Length; i++)
+        try { return TimeZoneInfo.FindSystemTimeZoneById("America/Lima"); }
+        catch
         {
-            var ch = line[i];
-            if (ch == '"')
-            {
-                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
-                {
-                    current.Append('"');
-                    i++;
-                }
-                else
-                {
-                    inQuotes = !inQuotes;
-                }
-            }
-            else if (ch == sep && !inQuotes)
-            {
-                result.Add(current.ToString());
-                current.Clear();
-            }
-            else
-            {
-                current.Append(ch);
-            }
+            try { return TimeZoneInfo.FindSystemTimeZoneById("SA Pacific Standard Time"); }
+            catch { return TimeZoneInfo.CreateCustomTimeZone("Peru", TimeSpan.FromHours(-5), "Peru", "Peru"); }
         }
-
-        result.Add(current.ToString());
-        return result;
     }
 
     [GeneratedRegex(@"\b2\d{6}\b", RegexOptions.CultureInvariant)]
