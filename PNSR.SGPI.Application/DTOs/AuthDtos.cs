@@ -1,6 +1,29 @@
 namespace PNSR.SGPI.Application.DTOs;
 
-public sealed record LoginRequest(string Correo, string Clave);
+public sealed record LoginRequest(
+    string Correo,
+    string Clave,
+    string? CaptchaId = null,
+    string? CaptchaCodigo = null);
+
+public sealed record CaptchaResponse(
+    string CaptchaId,
+    string ImageDataUrl,
+    int ExpiresInSeconds);
+
+public sealed record SolicitarRecuperacionClaveRequest(
+    string Correo,
+    string CaptchaId,
+    string CaptchaCodigo);
+
+public sealed record RecuperacionClaveResponse(
+    bool Enviado,
+    string Mensaje);
+
+public sealed record RestablecerClaveRequest(
+    string Correo,
+    string Codigo,
+    string NuevaClave);
 
 public sealed record LoginResponse(
     string AccessToken,
@@ -46,4 +69,6 @@ public sealed record MeResponse(
     IReadOnlyList<string> Permisos,
     IReadOnlyList<AlcanceUnidadDto> AlcanceUnidades,
     IReadOnlyList<MenuItemDto> Menu,
-    DateOnly FechaCorte);
+    DateOnly FechaCorte,
+    DateTimeOffset? SspUltimaActualizacion = null,
+    DateTimeOffset? SspProximaActualizacion = null);

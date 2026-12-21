@@ -14,6 +14,26 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
     }
 }
 
+public sealed class SolicitarRecuperacionClaveRequestValidator : AbstractValidator<SolicitarRecuperacionClaveRequest>
+{
+    public SolicitarRecuperacionClaveRequestValidator()
+    {
+        RuleFor(x => x.Correo).NotEmpty().EmailAddress().MaximumLength(180);
+        RuleFor(x => x.CaptchaId).NotEmpty().MaximumLength(64);
+        RuleFor(x => x.CaptchaCodigo).NotEmpty().Length(5);
+    }
+}
+
+public sealed class RestablecerClaveRequestValidator : AbstractValidator<RestablecerClaveRequest>
+{
+    public RestablecerClaveRequestValidator()
+    {
+        RuleFor(x => x.Correo).NotEmpty().EmailAddress().MaximumLength(180);
+        RuleFor(x => x.Codigo).NotEmpty().Length(6).Matches(@"^\d{6}$").WithMessage("El código debe tener 6 dígitos numéricos.");
+        RuleFor(x => x.NuevaClave).NotEmpty().MinimumLength(10).MaximumLength(128);
+    }
+}
+
 public sealed class RefreshTokenRequestValidator : AbstractValidator<RefreshTokenRequest>
 {
     public RefreshTokenRequestValidator()

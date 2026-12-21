@@ -131,18 +131,25 @@ public sealed record InvierteF12BPayload(
     DateOnly FechaCorte);
 
 /// <summary>
-/// Puerto de Contrataciones Abiertas OECE / SEACE (OCDS + carga masiva CSV/JSON/ZIP) para contraste contractual y saldos de obra.
+/// Puerto oficial de Contrataciones Abiertas OECE / SEACE (paquetes mensuales JSON OCDS 1.1 vía /api/v1/files con verificación SHA)
+/// para procesos de selección y contratos de saldos de obra / destrabe.
 /// </summary>
 public interface ISeaceClient
 {
-    Task<IReadOnlyList<SeaceContratoPayload>> FetchContractsByCuiAsync(string cui, CancellationToken ct = default);
-
-    Task<IReadOnlyList<SeaceContratoPayload>> ParseOeceBulkAsync(
-        Stream fileStream,
-        string? fileName,
+    Task<SeaceOeceSyncResult> FetchLatestOecePackagesAsync(
         IReadOnlySet<string> targetCuis,
+        string? lastCompositeSha = null,
+        int lookbackMonths = 2,
         CancellationToken ct = default);
 }
+
+public sealed record SeaceOeceSyncResult(
+    IReadOnlyList<SeaceContratoPayload> Contratos,
+    string? CompositeSha,
+    int PaquetesConsultados,
+    int PaquetesDescargados,
+    string Resumen,
+    DateOnly? FechaPaquete = null);
 
 public sealed record SeaceContratoPayload(
     string Cui,
@@ -250,7 +257,8 @@ public sealed record SigaContratoProcesoPayload(
     string Estado,
     DateOnly? FechaInicio,
     DateOnly? FechaFin,
-    DateOnly FechaCorte);
+    DateOnly FechaCorte,
+    string? RucProveedor = null);
 
 /// <summary>
 /// Puerto para generación de Lectura Ejecutiva de Proyectos asistida por IA (Gemini / OpenAI)
@@ -310,6 +318,7 @@ public interface IMvcsEmailTemplateBuilder
     (string Subject, string HtmlBody, string PlainTextBody) BuildResumenAlertas(MvcsResumenAlertasEmailModel model);
     (string Subject, string HtmlBody, string PlainTextBody) BuildAlertaInmediata(MvcsAlertaInmediataEmailModel model);
     (string Subject, string HtmlBody, string PlainTextBody) BuildAsignacionProyectos(MvcsAsignacionProyectosEmailModel model);
+    (string Subject, string HtmlBody, string PlainTextBody) BuildRecuperacionClave(MvcsRecuperacionClaveEmailModel model);
 }
 
 public sealed record StoredFileResult(

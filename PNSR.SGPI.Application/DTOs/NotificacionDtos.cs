@@ -126,3 +126,11 @@ public sealed record MvcsAsignacionProyectosEmailModel(
     IReadOnlyList<MvcsAsignacionProyectoItem> Proyectos,
     string FrontendBaseUrl,
     string? LogoUrl = null);
+
+public sealed record MvcsRecuperacionClaveEmailModel(
+    string NombreDestinatario,
+    string CargoDestinatario,
+    string CodigoVerificacion,
+    int MinutosVigencia,
+    string FrontendBaseUrl,
+    string? LogoUrl = null);

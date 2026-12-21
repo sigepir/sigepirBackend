@@ -6,9 +6,12 @@ namespace PNSR.SGPI.Application.Interfaces;
 
 public interface IAuthService
 {
+    CaptchaResponse GenerarCaptcha();
     Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
     Task<LoginResponse> RefreshAsync(RefreshTokenRequest request, CancellationToken ct = default);
     Task LogoutAsync(CancellationToken ct = default);
+    Task<RecuperacionClaveResponse> SolicitarRecuperacionClaveAsync(SolicitarRecuperacionClaveRequest request, CancellationToken ct = default);
+    Task<RecuperacionClaveResponse> RestablecerClaveAsync(RestablecerClaveRequest request, CancellationToken ct = default);
     Task<MeResponse> GetMeAsync(CancellationToken ct = default);
     Task<IReadOnlyList<MenuItemDto>> GetMyMenusAsync(CancellationToken ct = default);
     Task UpdatePreferenciaNavAsync(PreferenciaNavRequest request, CancellationToken ct = default);
