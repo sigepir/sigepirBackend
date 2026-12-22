@@ -46,6 +46,8 @@ public interface IProyectoService
     Task<PagedResult<ProyectoResumenDto>> GetProyectosAsync(ProyectoFilterQuery filter, CancellationToken ct = default);
     Task<ProyectoFicha360Dto> GetFicha360Async(string cui, CancellationToken ct = default);
     Task<LecturaIaProyectoDto> GetLecturaIaAsync(string cui, bool refresh = false, CancellationToken ct = default);
+    Task<HitoDto> CrearHitoAsync(string cui, CrearHitoRequest request, CancellationToken ct = default);
+    Task<HitoDto?> ValidarHitoAsync(string cui, long hitoId, ValidarHitoRequest request, CancellationToken ct = default);
     Task<HitoDto> ReprogramarHitoAsync(string cui, long hitoId, ReprogramarHitoRequest request, int? ifMatchVersion, CancellationToken ct = default);
     Task<ContrasteFuenteDto> ConciliarContrasteAsync(string cui, long contrasteId, ConciliarContrasteRequest request, CancellationToken ct = default);
 }

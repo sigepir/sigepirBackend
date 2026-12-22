@@ -63,6 +63,16 @@ public sealed record MenuItemDto(
     string? TipoBadge,
     int Orden);
 
+public sealed record FuenteEstadoDto(
+    string Codigo,
+    string Nombre,
+    string QueAporta,
+    DateTimeOffset? UltimaFecha,
+    int? DiasAntiguedad,
+    int UmbralAmbar,
+    int UmbralRojo,
+    string Estado);
+
 public sealed record MeResponse(
     UsuarioPerfilDto Usuario,
     IReadOnlyList<string> Roles,
@@ -71,4 +81,5 @@ public sealed record MeResponse(
     IReadOnlyList<MenuItemDto> Menu,
     DateOnly FechaCorte,
     DateTimeOffset? SspUltimaActualizacion = null,
-    DateTimeOffset? SspProximaActualizacion = null);
+    DateTimeOffset? SspProximaActualizacion = null,
+    IReadOnlyList<FuenteEstadoDto>? FuentesEstado = null);

@@ -102,7 +102,21 @@ public sealed record HitoDto(
     DateOnly FechaProgramada,
     DateOnly? FechaReal,
     string Estado,
-    int Version);
+    int Version,
+    string EstadoValidacion = "VALIDADO",
+    long? UsuarioRegistroId = null,
+    DateTimeOffset? FechaRegistro = null,
+    long? UsuarioValidacionId = null,
+    DateTimeOffset? FechaValidacion = null);
+
+public sealed record CrearHitoRequest(
+    string Descripcion,
+    string Tipo,
+    DateOnly FechaProgramada);
+
+public sealed record ValidarHitoRequest(
+    bool Aprobar,
+    string? Motivo = null);
 
 public sealed record ContrasteFuenteDto(
     long Id,
