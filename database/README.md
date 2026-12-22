@@ -28,7 +28,7 @@ Scripts ordenados para **instalación limpia desde cero** en SQL Server (convenc
 
 | Script | Dónde se ejecuta | Propósito |
 |---|---|---|
-| `Ogei_Vistas_Referencia_SIAF_SIGA.sql` | Servidor SQL de **OGEI-MVCS** (por DBA OGEI) | Crea las 3 vistas de solo lectura (`vw_SIGEPIR_SIAF_Presupuesto`, `vw_SIGEPIR_SIAF_DevengadoMensual`, `vw_SIGEPIR_SIGA_ContratosProcesos`) que consume `OgeiDataViews` |
+| `Vistas_Referencia_SIAF_SIGA.sql` | Servidor SQL de **OGEI-MVCS** (por DBA OGEI) | Crea las 3 vistas de solo lectura (`vw_SIGEPIR_SIAF_Presupuesto`, `vw_SIGEPIR_SIAF_DevengadoMensual`, `vw_SIGEPIR_SIGA_ContratosProcesos`) que consume `OgeiDataViews` |
 
 ---
 
