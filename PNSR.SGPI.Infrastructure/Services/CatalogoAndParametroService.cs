@@ -461,17 +461,11 @@ public sealed class CatalogoAndParametroService(
             existing.CerradoAutomatico);
     }
 
-    public async Task ReabrirCorteAsync(string tipoCorte, string periodoClave, CancellationToken ct = default)
+    public Task ReabrirCorteAsync(string tipoCorte, string periodoClave, CancellationToken ct = default)
     {
-        var tipo = (tipoCorte ?? string.Empty).Trim().ToUpperInvariant();
-        var periodo = (periodoClave ?? string.Empty).Trim();
-        var existing = await db.CortesCerrados
-            .FirstOrDefaultAsync(c => c.TipoCorte == tipo && c.PeriodoClave == periodo, ct);
-        if (existing is null)
-            return;
-
-        db.CortesCerrados.Remove(existing);
-        await db.SaveChangesAsync(ct);
+        throw new DomainRuleException(
+            "CORTE_NO_REABRIBLE",
+            "Un corte cerrado no se puede reabrir según la regla oficial de SIGEPIR V1.");
     }
 
     public async Task<CalendarioCortesDto> UpdateCalendarioCortesAsync(

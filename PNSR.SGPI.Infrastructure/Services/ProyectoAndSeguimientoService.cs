@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using PNSR.SGPI.Application.DTOs;
 using PNSR.SGPI.Application.Interfaces;
+using PNSR.SGPI.Application.Security;
 using PNSR.SGPI.Domain.Entities.App;
 using PNSR.SGPI.Domain.Entities.Ext;
 using PNSR.SGPI.Domain.Services;
@@ -227,14 +228,16 @@ public sealed class ProyectoAndSeguimientoService(
         var hitosByPry = (await (filterByIds
                 ? db.Hitos.AsNoTracking().Where(h => ids.Contains(h.ProyectoGestionId))
                 : db.Hitos.AsNoTracking())
-            .Select(h => new { h.ProyectoGestionId, h.HitoId, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, h.VersionRegistro })
+            .Select(h => new { h.ProyectoGestionId, h.HitoId, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, h.VersionRegistro, h.EstadoValidacion, h.UsuarioRegistroId, h.FechaRegistro, h.UsuarioValidacionId, h.FechaValidacion })
             .OrderBy(h => h.FechaProgramada)
             .ToListAsync(ct))
             .Where(h => ids.Contains(h.ProyectoGestionId))
             .GroupBy(h => h.ProyectoGestionId)
             .ToDictionary(
                 g => g.Key,
-                g => (IReadOnlyList<HitoDto>)g.Select(h => new HitoDto(h.HitoId, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, h.VersionRegistro)).ToList());
+                g => (IReadOnlyList<HitoDto>)g.Select(h => new HitoDto(
+                    h.HitoId, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, h.VersionRegistro,
+                    h.EstadoValidacion, h.UsuarioRegistroId, h.FechaRegistro, h.UsuarioValidacionId, h.FechaValidacion)).ToList());
 
         var curvasRaw = (await (filterByIds
                 ? db.CacheCurvaSOficiales.AsNoTracking().Where(c => cuiSet.Contains(c.Cui))
@@ -597,7 +600,9 @@ public sealed class ProyectoAndSeguimientoService(
         var hitos = await db.Hitos.AsNoTracking()
             .Where(h => h.ProyectoGestionId == pg.ProyectoGestionId)
             .OrderBy(h => h.FechaProgramada)
-            .Select(h => new HitoDto(h.HitoId, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, h.VersionRegistro))
+            .Select(h => new HitoDto(
+                h.HitoId, h.CodigoHito, h.TipoHito, h.Descripcion, h.FechaProgramada, h.FechaReal, h.EstadoHito, h.VersionRegistro,
+                h.EstadoValidacion, h.UsuarioRegistroId, h.FechaRegistro, h.UsuarioValidacionId, h.FechaValidacion))
             .ToListAsync(ct);
 
         var riesgosEntities = await db.Riesgos.AsNoTracking()
@@ -806,6 +811,140 @@ public sealed class ProyectoAndSeguimientoService(
         return result;
     }
 
+    public async Task<HitoDto> CrearHitoAsync(string cui, CrearHitoRequest request, CancellationToken ct = default)
+    {
+        var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException();
+        var desc = (request.Descripcion ?? string.Empty).Trim();
+        if (desc.Length < 5)
+            throw new DomainRuleException("HITO_NOMBRE_CORTO", "Escribe el nombre del hito (mínimo 5 caracteres).");
+
+        var tipo = string.IsNullOrWhiteSpace(request.Tipo) ? "T" : request.Tipo.Trim().ToUpperInvariant();
+        if (tipo.Length > 4) tipo = tipo[..4];
+
+        var pg = await db.ProyectoGestiones.FirstOrDefaultAsync(p => p.Cui == cui, ct)
+            ?? throw new NotFoundException("Proyecto", cui);
+        EnsureProjectAccess(pg);
+
+        var now = timeProvider.GetUtcNow();
+        var autoValidate = pg.UsuarioIdValidador.HasValue && pg.UsuarioIdValidador.Value == userId;
+
+        var hito = new Hito
+        {
+            ProyectoGestionId = pg.ProyectoGestionId,
+            CodigoHito = $"H{now.ToUnixTimeMilliseconds():X}",
+            TipoHito = tipo,
+            Descripcion = desc.Length > 250 ? desc[..250] : desc,
+            FechaProgramada = request.FechaProgramada,
+            EstadoHito = "Pendiente",
+            OrigenExterno = false,
+            UsuarioRegistroId = userId,
+            FechaRegistro = now,
+            EstadoValidacion = autoValidate ? "VALIDADO" : "POR_VALIDAR",
+            UsuarioValidacionId = autoValidate ? userId : null,
+            FechaValidacion = autoValidate ? now : null,
+            Activo = true
+        };
+
+        db.Hitos.Add(hito);
+        db.EventosAuditoria.Add(new Domain.Entities.Aud.EventoAuditoria
+        {
+            CorrelacionId = currentUser.CorrelationId == Guid.Empty ? Guid.NewGuid() : currentUser.CorrelationId,
+            UsuarioId = userId,
+            UsuarioCorreo = currentUser.Correo,
+            IpOrigen = currentUser.IpOrigen,
+            AgenteNavegador = currentUser.AgenteNavegador,
+            EsquemaEntidad = "App",
+            NombreEntidad = "Hitos",
+            EntidadId = cui,
+            Accion = "REGISTRO_HITO",
+            ValoresDespuesJson = System.Text.Json.JsonSerializer.Serialize(new { hito.CodigoHito, hito.TipoHito, hito.Descripcion, hito.FechaProgramada, hito.EstadoValidacion }),
+            FechaCreacion = now
+        });
+
+        await db.SaveChangesAsync(ct);
+
+        return new HitoDto(
+            hito.HitoId, hito.CodigoHito, hito.TipoHito, hito.Descripcion,
+            hito.FechaProgramada, hito.FechaReal, hito.EstadoHito, hito.VersionRegistro,
+            hito.EstadoValidacion, hito.UsuarioRegistroId, hito.FechaRegistro, hito.UsuarioValidacionId, hito.FechaValidacion);
+    }
+
+    public async Task<HitoDto?> ValidarHitoAsync(string cui, long hitoId, ValidarHitoRequest request, CancellationToken ct = default)
+    {
+        var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException();
+        var pg = await db.ProyectoGestiones.FirstOrDefaultAsync(p => p.Cui == cui, ct)
+            ?? throw new NotFoundException("Proyecto", cui);
+        EnsureProjectAccess(pg);
+
+        var actor = await db.Usuarios.AsNoTracking().FirstOrDefaultAsync(u => u.UsuarioId == userId, ct);
+        var isAdmin = currentUser.Roles.Any(r => r.Equals("ADMIN", StringComparison.OrdinalIgnoreCase));
+        var isAssignedValidator = pg.UsuarioIdValidador.HasValue && pg.UsuarioIdValidador.Value == userId;
+        var canFallbackCoord = !pg.UsuarioIdValidador.HasValue && (actor?.EsCoordinador == true || isAdmin);
+
+        if (!isAssignedValidator && !canFallbackCoord && !isAdmin)
+            throw new ForbiddenAccessException("Solo el validador asignado del proyecto (o la coordinación si no tiene validador) puede validar este hito.", PermissionCodes.SeguimientoValidar);
+
+        var hito = await db.Hitos.FirstOrDefaultAsync(h => h.HitoId == hitoId && h.ProyectoGestionId == pg.ProyectoGestionId, ct)
+            ?? throw new NotFoundException("Hito", hitoId);
+
+        var now = timeProvider.GetUtcNow();
+        if (request.Aprobar)
+        {
+            hito.EstadoValidacion = "VALIDADO";
+            hito.UsuarioValidacionId = userId;
+            hito.FechaValidacion = now;
+
+            db.EventosAuditoria.Add(new Domain.Entities.Aud.EventoAuditoria
+            {
+                CorrelacionId = currentUser.CorrelationId == Guid.Empty ? Guid.NewGuid() : currentUser.CorrelationId,
+                UsuarioId = userId,
+                UsuarioCorreo = currentUser.Correo,
+                IpOrigen = currentUser.IpOrigen,
+                AgenteNavegador = currentUser.AgenteNavegador,
+                EsquemaEntidad = "App",
+                NombreEntidad = "Hitos",
+                EntidadId = cui,
+                Accion = "VALIDACION_HITO",
+                ValoresDespuesJson = System.Text.Json.JsonSerializer.Serialize(new { hito.HitoId, hito.Descripcion, EstadoValidacion = "VALIDADO" }),
+                FechaCreacion = now
+            });
+
+            await db.SaveChangesAsync(ct);
+
+            return new HitoDto(
+                hito.HitoId, hito.CodigoHito, hito.TipoHito, hito.Descripcion,
+                hito.FechaProgramada, hito.FechaReal, hito.EstadoHito, hito.VersionRegistro,
+                hito.EstadoValidacion, hito.UsuarioRegistroId, hito.FechaRegistro, hito.UsuarioValidacionId, hito.FechaValidacion);
+        }
+
+        var motivo = (request.Motivo ?? string.Empty).Trim();
+        if (motivo.Length < 3)
+            throw new DomainRuleException("MOTIVO_REQUERIDO", "Debes indicar el motivo para retirar el hito.");
+
+        hito.MotivoRetiro = motivo.Length > 300 ? motivo[..300] : motivo;
+        hito.EstadoValidacion = "RETIRADO";
+        hito.Activo = false;
+        hito.Eliminado = true;
+
+        db.EventosAuditoria.Add(new Domain.Entities.Aud.EventoAuditoria
+        {
+            CorrelacionId = currentUser.CorrelationId == Guid.Empty ? Guid.NewGuid() : currentUser.CorrelationId,
+            UsuarioId = userId,
+            UsuarioCorreo = currentUser.Correo,
+            IpOrigen = currentUser.IpOrigen,
+            AgenteNavegador = currentUser.AgenteNavegador,
+            EsquemaEntidad = "App",
+            NombreEntidad = "Hitos",
+            EntidadId = cui,
+            Accion = "RETIRO_HITO",
+            ValoresDespuesJson = System.Text.Json.JsonSerializer.Serialize(new { hito.HitoId, hito.Descripcion, Motivo = hito.MotivoRetiro }),
+            FechaCreacion = now
+        });
+
+        await db.SaveChangesAsync(ct);
+        return null;
+    }
+
     public async Task<HitoDto> ReprogramarHitoAsync(
         string cui, long hitoId, ReprogramarHitoRequest request, int? ifMatchVersion, CancellationToken ct = default)
     {
@@ -839,7 +978,9 @@ public sealed class ProyectoAndSeguimientoService(
             await tx.CommitAsync(ct);
         });
 
-        return new HitoDto(hito.HitoId, hito.CodigoHito, hito.TipoHito, hito.Descripcion, hito.FechaProgramada, hito.FechaReal, hito.EstadoHito, hito.VersionRegistro);
+        return new HitoDto(
+            hito.HitoId, hito.CodigoHito, hito.TipoHito, hito.Descripcion, hito.FechaProgramada, hito.FechaReal, hito.EstadoHito, hito.VersionRegistro,
+            hito.EstadoValidacion, hito.UsuarioRegistroId, hito.FechaRegistro, hito.UsuarioValidacionId, hito.FechaValidacion);
     }
 
     public async Task<ContrasteFuenteDto> ConciliarContrasteAsync(
@@ -958,6 +1099,18 @@ public sealed class ProyectoAndSeguimientoService(
     {
         var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException();
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
+
+        // Regla V1: validar ventana oficial de corte semanal (lunes 08:00 a. m. - viernes 04:00 p. m., hora Perú, con feriados)
+        var feriadosJson = await parameterCache.GetStringAsync("calendario.feriados_peru_json", "[]", ct);
+        var feriados = CorteSemanalValidator.ParseHolidays(feriadosJson);
+        if (!CorteSemanalValidator.IsWeeklyWindowOpen(timeProvider.GetUtcNow(), feriados, out var closedReason, out _))
+            throw new DomainRuleException("VENTANA_CORTE_CERRADA", closedReason);
+
+        var periodoClave = fechaCorte.ToString("yyyy-MM-dd");
+        var corteCerrado = await db.CortesCerrados.AsNoTracking()
+            .AnyAsync(c => c.TipoCorte == "SEMANAL" && c.PeriodoClave == periodoClave, ct);
+        if (corteCerrado)
+            throw new DomainRuleException("CORTE_CERRADO", $"El corte semanal del {fechaCorte:dd/MM/yyyy} ya está cerrado y no admite nuevos registros.");
 
         var pg = await db.ProyectoGestiones
             .Include(p => p.CacheSsp!).ThenInclude(c => c.EtapaProyecto)
@@ -1167,6 +1320,18 @@ public sealed class ProyectoAndSeguimientoService(
     {
         var userId = currentUser.UsuarioId ?? throw new UnauthorizedAccessException();
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
+
+        // Regla V1: validar ventana oficial de corte semanal (lunes 08:00 a. m. - viernes 04:00 p. m., hora Perú, con feriados)
+        var feriadosJson = await parameterCache.GetStringAsync("calendario.feriados_peru_json", "[]", ct);
+        var feriados = CorteSemanalValidator.ParseHolidays(feriadosJson);
+        if (!CorteSemanalValidator.IsWeeklyWindowOpen(timeProvider.GetUtcNow(), feriados, out var closedReason, out _))
+            throw new DomainRuleException("VENTANA_CORTE_CERRADA", closedReason);
+
+        var periodoClave = fechaCorte.ToString("yyyy-MM-dd");
+        var corteCerrado = await db.CortesCerrados.AsNoTracking()
+            .AnyAsync(c => c.TipoCorte == "SEMANAL" && c.PeriodoClave == periodoClave, ct);
+        if (corteCerrado)
+            throw new DomainRuleException("CORTE_CERRADO", $"El corte semanal del {fechaCorte:dd/MM/yyyy} ya está cerrado y no admite nuevos registros.");
 
         var pg = await db.ProyectoGestiones.FirstOrDefaultAsync(p => p.Cui == cui, ct)
             ?? throw new NotFoundException("Proyecto", cui);

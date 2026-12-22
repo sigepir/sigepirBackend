@@ -62,6 +62,14 @@ public sealed class EquipoDestrabeService(
             throw new DomainRuleException("ASIGNACION_INVALIDA", "El registrador y el validador deben ser personas distintas.");
         }
 
+        if (request.UsuarioIdValidador.HasValue)
+        {
+            var valUser = await db.Usuarios.AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UsuarioId == request.UsuarioIdValidador.Value && u.Activo, ct);
+            if (valUser is null || (!valUser.EsValidador && !valUser.EsCoordinador))
+                throw new DomainRuleException("VALIDADOR_SIN_PERFIL", "Solo un usuario con perfil de validador o coordinador puede ser asignado como validador.");
+        }
+
         var pg = await db.ProyectoGestiones
             .Include(p => p.UnidadOrganica)
             .Include(p => p.CacheSsp)
@@ -219,6 +227,13 @@ public sealed class EquipoDestrabeService(
             ?? throw new NotFoundException("Proyecto", cui);
 
         EnsureUnitAccess(pg.UnidadOrganicaId, PermissionCodes.SeguimientoValidar);
+
+        var actor = await db.Usuarios.AsNoTracking().FirstOrDefaultAsync(u => u.UsuarioId == userId, ct);
+        var isAdmin = currentUser.Roles.Any(r => r.Equals("ADMIN", StringComparison.OrdinalIgnoreCase));
+        var isAssignedVal = pg.UsuarioIdValidador.HasValue && pg.UsuarioIdValidador.Value == userId;
+        var canFallbackCoord = !pg.UsuarioIdValidador.HasValue && (actor?.EsCoordinador == true || isAdmin);
+        if (!isAssignedVal && !canFallbackCoord && !isAdmin)
+            throw new ForbiddenAccessException("Solo el validador asignado del proyecto (o la coordinación si no tiene validador) puede validar este registro.", PermissionCodes.SeguimientoValidar);
 
         var latest = await db.SeguimientosSemanales
             .Include(s => s.Usuario)

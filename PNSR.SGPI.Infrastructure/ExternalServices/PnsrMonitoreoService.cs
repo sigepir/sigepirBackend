@@ -385,6 +385,10 @@ public sealed class PnsrMonitoreoService(
 
             row["ubigeoDistrito"] = ubigeoInfo.Distrito;
             row["ubigeoProyecto"] = BuildUbigeoNode(ubigeoInfo);
+            row["estadoProyecto"] = info?.EstadoProyecto;
+            row["unidadPnsr"] = info?.UnidadPnsr;
+            row["unidadPnsrNombre"] = info?.UnidadPnsrNombre;
+            row["montoInversion"] = info?.MontoInversion;
             row["riesgo"] = BuildRiesgoNode(info, incluirDetalle);
             row["priorizado"] = BuildPriorizadoNode(info);
             row["compromisos"] = BuildCompromisosNode(info, incluirDetalle);
@@ -812,6 +816,10 @@ public sealed class PnsrMonitoreoService(
             {
                 pg.ProyectoGestionId,
                 pg.Cui,
+                UnidadSigla = pg.UnidadOrganica != null
+                    ? (!string.IsNullOrEmpty(pg.UnidadOrganica.Sigla) ? pg.UnidadOrganica.Sigla : pg.UnidadOrganica.Codigo)
+                    : null,
+                UnidadNombre = pg.UnidadOrganica != null ? pg.UnidadOrganica.Nombre : null,
                 Priorizacion = pg.Priorizacion != null && pg.Priorizacion.Activo && !pg.Priorizacion.Eliminado
                     ? new
                     {
@@ -832,9 +840,16 @@ public sealed class PnsrMonitoreoService(
             {
                 c.Cui,
                 CodigoUbigeo = c.Ubigeo != null ? c.Ubigeo.CodigoUbigeo : null,
-                EstadoCodigo = c.EstadoProyecto != null ? c.EstadoProyecto.Codigo : null
+                EstadoCodigo = c.EstadoProyecto != null ? c.EstadoProyecto.Codigo : null,
+                EstadoDescripcion = c.EstadoProyecto != null ? c.EstadoProyecto.Descripcion : null,
+                c.UnidadSspCodigo,
+                c.CostoInversion
             })
             .ToListAsync(ct);
+
+        var sspInfoByCui = cacheSspRows
+            .GroupBy(x => x.Cui, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         var ubigeoByCui = cacheSspRows
             .Where(x => !string.IsNullOrWhiteSpace(x.CodigoUbigeo))
@@ -992,8 +1007,21 @@ public sealed class PnsrMonitoreoService(
                 && !string.Equals(destrabe.EstadoObra, "Culminada", StringComparison.OrdinalIgnoreCase);
             var esParalizada = esParalizadaFicha || (destrabe is null && esParalizadaSsp);
 
+            sspInfoByCui.TryGetValue(pg.Cui, out var sspInfo);
+            var estadoProyecto = !string.IsNullOrWhiteSpace(sspInfo?.EstadoDescripcion)
+                ? sspInfo.EstadoDescripcion
+                : (!string.IsNullOrWhiteSpace(sspInfo?.EstadoCodigo) ? sspInfo.EstadoCodigo : null);
+            var unidadPnsr = !string.IsNullOrWhiteSpace(pg.UnidadSigla)
+                ? pg.UnidadSigla
+                : (!string.IsNullOrWhiteSpace(sspInfo?.UnidadSspCodigo) ? sspInfo.UnidadSspCodigo : null);
+            decimal? montoInversion = sspInfo is not null ? sspInfo.CostoInversion : null;
+
             result[pg.Cui] = new ProjectEnrichmentSnapshot(
                 FallbackUbigeo6: ubigeoByCui.GetValueOrDefault(pg.Cui),
+                EstadoProyecto: estadoProyecto,
+                UnidadPnsr: unidadPnsr,
+                UnidadPnsrNombre: pg.UnidadNombre,
+                MontoInversion: montoInversion,
                 NivelRiesgo: string.IsNullOrWhiteSpace(nivel) ? "SIN_RIESGO" : nivel,
                 SeveridadSemaforo: semaforo,
                 ColorHex: colorHex,
@@ -1375,6 +1403,10 @@ public sealed class PnsrMonitoreoService(
 
     private sealed record ProjectEnrichmentSnapshot(
         string? FallbackUbigeo6,
+        string? EstadoProyecto,
+        string? UnidadPnsr,
+        string? UnidadPnsrNombre,
+        decimal? MontoInversion,
         string NivelRiesgo,
         string SeveridadSemaforo,
         string ColorHex,

@@ -73,6 +73,8 @@ public sealed class AlertaService(
         var diasA16 = await parameterCache.GetIntAsync("alerta.a16.dias_sin_respuesta_upp", 3, ct);
         var diasA17 = await parameterCache.GetIntAsync("alerta.a17.dias_por_validar", 3, ct);
         var fallbackAnt = await parameterCache.GetIntAsync("alerta.anticipacion_fallback_dias", 15, ct);
+        var atrPct = await parameterCache.GetDecimalAsync("seguimiento.atraso_umbral_pct", 80m, ct);
+        var dfPct = await parameterCache.GetDecimalAsync("seguimiento.desfase_fis_fin_pct", 15m, ct);
 
         var umbral = await db.UmbralesRiesgo.AsNoTracking()
             .Where(u => u.Activo && u.FechaFinVigencia == null).OrderByDescending(u => u.FechaInicioVigencia).FirstAsync(ct);
@@ -90,7 +92,7 @@ public sealed class AlertaService(
             .ToHashSetAsync(ct);
 
         var proyectos = await db.ProyectoGestiones.IgnoreQueryFilters().AsNoTracking()
-            .Include(p => p.CacheSsp)
+            .Include(p => p.CacheSsp!).ThenInclude(c => c.EstadoProyecto)
             .Include(p => p.Hitos)
             .Include(p => p.Riesgos).ThenInclude(r => r.EscalaProbabilidad)
             .Include(p => p.Riesgos).ThenInclude(r => r.EscalaImpacto)
@@ -110,10 +112,27 @@ public sealed class AlertaService(
             .GroupBy(m => m.Cui)
             .ToDictionaryAsync(g => g.Key, g => g.OrderByDescending(x => x.Anio).First(), ct);
 
+        var cartasMap = (await db.CartasFianza.AsNoTracking()
+            .Where(c => c.Activo && c.FechaVencimiento != default)
+            .Select(c => new { c.ProyectoGestionId, c.FechaVencimiento })
+            .ToListAsync(ct))
+            .GroupBy(c => c.ProyectoGestionId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<DateOnly>)g.Select(x => x.FechaVencimiento).ToList());
+
+        var paralizadasSet = (await db.DestrabeFichas.AsNoTracking()
+            .Where(d => d.EstadoObra == "Paralizada" || d.EstadoObra == "PARALIZADA")
+            .Select(d => d.ProyectoGestionId)
+            .ToListAsync(ct))
+            .ToHashSet();
+
         var inputs = proyectos.Select(p =>
         {
             presMap.TryGetValue(p.Cui, out var pres);
             revisiones.TryGetValue(p.ProyectoGestionId, out var revDate);
+            cartasMap.TryGetValue(p.ProyectoGestionId, out var cfDates);
+            var estadoObra = p.CacheSsp?.EstadoProyecto?.Codigo;
+            var esParalizada = paralizadasSet.Contains(p.ProyectoGestionId)
+                || (!string.IsNullOrWhiteSpace(estadoObra) && estadoObra.Contains("Paraliz", StringComparison.OrdinalIgnoreCase));
 
             return new AlertProjectInput(
                 p.ProyectoGestionId, p.Cui, p.UnidadOrganicaId,
@@ -135,12 +154,16 @@ public sealed class AlertaService(
                         c.ContrasteFuenteId, c.ValorPrimario, c.ValorSecundario, c.DiferenciaAbs,
                         c.UmbralAplicado, c.SuperaUmbral,
                         c.EstadoConciliacion?.Codigo ?? string.Empty,
-                        c.FuenteSecundaria?.Codigo ?? "PNSR_CAPTURA")).ToList());
+                        c.FuenteSecundaria?.Codigo ?? "PNSR_CAPTURA")).ToList(),
+                AvanceFisicoProg: p.CacheSsp?.AvanceFisicoProg,
+                EstadoObra: estadoObra,
+                EsParalizada: esParalizada,
+                CartasFianzaVencimientos: cfDates);
         }).ToList();
 
         var config = new AlertEvaluationConfig(
             fechaCorte, anioFiscal, umbralLlega, diasA02, diasA08, diasA16, diasA17, fallbackAnt,
-            umbral, antUo, antPry, reglasHabilitadas);
+            umbral, antUo, antPry, reglasHabilitadas, atrPct, dfPct);
 
         var evaluated = alertEvaluationService.EvaluateAll(inputs, config);
         var tipoMap = await db.TiposAlerta.AsNoTracking().ToDictionaryAsync(t => t.Codigo, t => t.TipoAlertaId, ct);

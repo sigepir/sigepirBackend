@@ -569,6 +569,50 @@ public sealed class IdentityAndAuthService(
             timeProvider.GetUtcNow(),
             sspOptions.Value);
 
+        var nowUtc = timeProvider.GetUtcNow();
+        var fAmb = await parameterCache.GetIntAsync("fuentes.umbral_ambar_dias", 7, ct);
+        var fRoj = await parameterCache.GetIntAsync("fuentes.umbral_rojo_dias", 15, ct);
+        var oeceAmb = await parameterCache.GetIntAsync("fuentes.oece_umbral_ambar_dias", 35, ct);
+        var oeceRoj = await parameterCache.GetIntAsync("fuentes.oece_umbral_rojo_dias", 50, ct);
+
+        var lotesByFuente = await db.LotesCarga
+            .AsNoTracking()
+            .Where(l => l.Fuente != null && l.EstadoLote != null && (l.EstadoLote.Codigo == "EXITOSO" || l.EstadoLote.Codigo == "PARCIAL"))
+            .GroupBy(l => l.Fuente!.Codigo)
+            .Select(g => new { Codigo = g.Key, Fecha = g.Max(x => x.FechaFin ?? x.FechaInicio) })
+            .ToListAsync(ct);
+
+        DateTimeOffset? GetLoteFecha(params string[] codigos) =>
+            lotesByFuente
+                .Where(x => codigos.Contains(x.Codigo, StringComparer.OrdinalIgnoreCase))
+                .Select(x => (DateTimeOffset?)x.Fecha)
+                .OrderByDescending(x => x)
+                .FirstOrDefault();
+
+        var vmcsFecha = await db.DestrabeCargas
+            .AsNoTracking()
+            .OrderByDescending(c => c.FechaCarga)
+            .Select(c => (DateTimeOffset?)c.FechaCarga)
+            .FirstOrDefaultAsync(ct);
+
+        FuenteEstadoDto BuildFuente(string cod, string nombre, string aporta, DateTimeOffset? fecha, int amb, int roj)
+        {
+            if (fecha is null)
+                return new FuenteEstadoDto(cod, nombre, aporta, null, null, amb, roj, "SIN_DATOS");
+            var dias = Math.Max(0, (int)Math.Floor((nowUtc - fecha.Value).TotalDays));
+            var st = dias >= roj ? "ROJO" : dias >= amb ? "AMBAR" : "AL_DIA";
+            return new FuenteEstadoDto(cod, nombre, aporta, fecha, dias, amb, roj, st);
+        }
+
+        var fuentesEstado = new List<FuenteEstadoDto>
+        {
+            BuildFuente("SSP", "SSP (API de la OGEI)", "Datos generales, estado de obra, avance físico y contratos (tipos 1, 3 y 4)", sspUltimaActualizacion, fAmb, fRoj),
+            BuildFuente("SIAF", "SIAF (consulta por CUI)", "Presupuesto: PIA, PIM, certificado, comprometido, devengado y girado", GetLoteFecha("SIAF_OGEI", "SSI_MEF"), fAmb, fRoj),
+            BuildFuente("SSI", "SSI (MEF)", "Costo actualizado, estado de la inversión y Formato 12-B", GetLoteFecha("INVIERTE_PE", "SSI_MEF"), fAmb, fRoj),
+            BuildFuente("VMCS", "Matriz del VMCS (carga UTP)", "Obras paralizadas: causal, destrabe y compromisos", vmcsFecha, fAmb, fRoj),
+            BuildFuente("OECE", "OECE · Contrataciones Abiertas", "Complemento: procesos nuevos por CUI (paquete mensual OCDS)", GetLoteFecha("SEACE_OECE"), oeceAmb, oeceRoj),
+        };
+
         var perfil = new UsuarioPerfilDto(
             user.UsuarioId,
             user.Correo,
@@ -589,7 +633,8 @@ public sealed class IdentityAndAuthService(
             allowedMenus,
             fechaCorte,
             sspUltimaActualizacion,
-            sspProximaActualizacion);
+            sspProximaActualizacion,
+            fuentesEstado);
     }
 
     private async Task LogSessionAuditAsync(long? userId, string correo, string evento, string detalle, CancellationToken ct)
