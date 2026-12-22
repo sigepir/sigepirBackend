@@ -148,3 +148,6 @@ docker-compose.override.yml
 *.crt
 *.cer
 !*.crt.example
+
+.agents/
+.agent/
