@@ -35,4 +35,39 @@ public sealed class OgeiDataViewsOptions
 
     /// <summary>Timeout de consulta SQL en segundos.</summary>
     public int CommandTimeoutSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Configuración opcional para lectura directa (solo lectura, sin bloqueos) de archivos Visual FoxPro (.DBF)
+    /// del SIAF-SP en carpeta compartida SMB (ej. \\192.168.74.170\siaf_sp$\SIAF_VFP\DATA).
+    /// Cuando está habilitada, tiene prioridad sobre ConnectionString para la lectura de SIAF.
+    /// </summary>
+    public SiafDbfOptions SiafDbf { get; set; } = new();
+}
+
+public sealed class SiafDbfOptions
+{
+    /// <summary>Habilita la lectura nativa de los 3 DBF de SIAF (meta.DBF, gasto.DBF, gasto_acumulado.dbf).</summary>
+    public bool Enabled { get; set; } = false;
+
+    /// <summary>Ruta local o UNC a la carpeta DATA del SIAF (ej. \\192.168.74.170\siaf_sp$\SIAF_VFP\DATA).</summary>
+    public string FolderPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Raíz del recurso compartido SMB para autenticación (opcional; si se omite se deduce de \\servidor\recurso).
+    /// </summary>
+    public string ShareRoot { get; set; } = string.Empty;
+
+    /// <summary>Dominio Windows opcional para autenticación SMB (ej. PNSR).</summary>
+    public string Domain { get; set; } = string.Empty;
+
+    /// <summary>Usuario de solo lectura para la carpeta SIAF (ej. u_sigepir_ogei_ro). Si se omite, usa la identidad del proceso/AppPool.</summary>
+    public string Username { get; set; } = string.Empty;
+
+    /// <summary>Contraseña de solo lectura para autenticación SMB (inyectar vía variable de entorno en QAS/PROD).</summary>
+    public string Password { get; set; } = string.Empty;
+
+    /// <summary>Código de Unidad Ejecutora a filtrar (por defecto 001443 / 1443 — PNSR).</summary>
+    public string SecEjec { get; set; } = "001443";
+
+    public bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(FolderPath);
 }

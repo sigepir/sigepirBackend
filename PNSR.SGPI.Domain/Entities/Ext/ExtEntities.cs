@@ -184,7 +184,7 @@ public sealed class StagingCarga : AuditableEntity
 /// Caché L2 persistente en SQL Server para el snapshot crudo comprimido (GZip)
 /// de la API de monitoreo SSP-MVCS por sección (tipo 1..10).
 /// </summary>
-public sealed class CacheSspMonitoreoRaw
+public sealed class CacheSspMonitoreoRaw : AuditableEntity
 {
     public byte TipoSeccion { get; set; }
     public byte[] PayloadGzip { get; set; } = [];

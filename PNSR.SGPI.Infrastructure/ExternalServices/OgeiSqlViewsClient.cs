@@ -21,13 +21,13 @@ public sealed partial class OgeiSqlViewsClient(
     ILogger<OgeiSqlViewsClient> logger) : ISiafOgeiViewClient, ISigaOgeiViewClient
 {
     bool ISiafOgeiViewClient.IsEnabled =>
-        options.Value.Enabled && !string.IsNullOrWhiteSpace(options.Value.ConnectionString);
+        options.Value.Enabled && (options.Value.SiafDbf.IsConfigured || !string.IsNullOrWhiteSpace(options.Value.ConnectionString));
 
     bool ISigaOgeiViewClient.IsEnabled =>
         options.Value.Enabled && !string.IsNullOrWhiteSpace(options.Value.EffectiveSigaConnectionString);
 
     public bool IsEnabled =>
-        options.Value.Enabled && !string.IsNullOrWhiteSpace(options.Value.ConnectionString);
+        options.Value.Enabled && (options.Value.SiafDbf.IsConfigured || !string.IsNullOrWhiteSpace(options.Value.ConnectionString));
 
     public async Task<IReadOnlyList<MefPresupuestoPayload>> FetchPresupuestoAsync(
         IEnumerable<string> cuis,
@@ -44,9 +44,16 @@ public sealed partial class OgeiSqlViewsClient(
         if (cuiSet.Count == 0) return [];
 
         var cfg = options.Value;
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+
+        // Si está habilitada la lectura directa de archivos Visual FoxPro (.DBF) de SIAF, tiene prioridad
+        if (cfg.SiafDbf.IsConfigured)
+        {
+            return await SiafDbfReader.ReadPresupuestoAsync(cfg.SiafDbf, cuiSet, anio, today, logger, ct);
+        }
+
         var annualView = QuoteSafeViewName(cfg.SiafPresupuestoView);
         var monthlyView = QuoteSafeViewName(cfg.SiafDevengadoMensualView);
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
         var results = new List<MefPresupuestoPayload>();
 
         await using var conn = new SqlConnection(cfg.ConnectionString);

@@ -39,7 +39,7 @@ internal static class MvcsModelBuilderExtensions
     {
         mb.Entity<UnidadOrganica>(e =>
         {
-            e.ToTable("UnidadesOrganicas", "Sec");
+            e.ToTable("MAE_UnidadesOrganicas", "Sec");
             e.HasKey(x => x.UnidadOrganicaId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.HasOne(x => x.TipoUnidad).WithMany().HasForeignKey(x => x.TipoUnidadId);
@@ -48,7 +48,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Usuario>(e =>
         {
-            e.ToTable("Usuarios", "Sec");
+            e.ToTable("MAE_Usuarios", "Sec");
             e.HasKey(x => x.UsuarioId);
             e.HasIndex(x => x.Correo).IsUnique();
             e.HasOne(x => x.UnidadOrganica).WithMany().HasForeignKey(x => x.UnidadOrganicaId);
@@ -56,14 +56,14 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<PoliticaContrasena>(e =>
         {
-            e.ToTable("PoliticasContrasena", "Sec");
+            e.ToTable("GEN_PoliticasContrasena", "Sec");
             e.HasKey(x => x.PoliticaContrasenaId);
             e.HasIndex(x => x.Codigo).IsUnique();
         });
 
         mb.Entity<Rol>(e =>
         {
-            e.ToTable("Roles", "Sec");
+            e.ToTable("MAE_Roles", "Sec");
             e.HasKey(x => x.RolId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.HasOne(x => x.PoliticaContrasena).WithMany().HasForeignKey(x => x.PoliticaContrasenaId);
@@ -71,14 +71,14 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Permiso>(e =>
         {
-            e.ToTable("Permisos", "Sec");
+            e.ToTable("MAE_Permisos", "Sec");
             e.HasKey(x => x.PermisoId);
             e.HasIndex(x => x.Codigo).IsUnique();
         });
 
         mb.Entity<RolPermiso>(e =>
         {
-            e.ToTable("RolPermisos", "Sec");
+            e.ToTable("REL_RolPermisos", "Sec");
             e.HasKey(x => x.RolPermisoId);
             e.HasIndex(x => new { x.RolId, x.PermisoId }).IsUnique();
             e.HasOne(x => x.Rol).WithMany(x => x.RolPermisos).HasForeignKey(x => x.RolId);
@@ -87,7 +87,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<UsuarioRol>(e =>
         {
-            e.ToTable("UsuarioRoles", "Sec");
+            e.ToTable("REL_UsuarioRoles", "Sec");
             e.HasKey(x => x.UsuarioRolId);
             e.HasIndex(x => new { x.UsuarioId, x.RolId }).IsUnique();
             e.HasOne(x => x.Usuario).WithMany(x => x.UsuarioRoles).HasForeignKey(x => x.UsuarioId);
@@ -96,7 +96,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<UsuarioUnidad>(e =>
         {
-            e.ToTable("UsuarioUnidades", "Sec");
+            e.ToTable("REL_UsuarioUnidades", "Sec");
             e.HasKey(x => x.UsuarioUnidadId);
             e.HasIndex(x => new { x.UsuarioId, x.UnidadOrganicaId }).IsUnique();
             e.HasOne(x => x.Usuario).WithMany(x => x.UsuarioUnidades).HasForeignKey(x => x.UsuarioId);
@@ -105,7 +105,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Menu>(e =>
         {
-            e.ToTable("Menus", "Sec");
+            e.ToTable("MAE_Menus", "Sec");
             e.HasKey(x => x.MenuId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.HasOne(x => x.MenuPadre).WithMany().HasForeignKey(x => x.MenuIdPadre);
@@ -114,7 +114,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Sesion>(e =>
         {
-            e.ToTable("Sesiones", "Sec");
+            e.ToTable("TRS_Sesiones", "Sec");
             e.HasKey(x => x.SesionId);
             e.HasIndex(x => x.TokenHash).IsUnique();
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
@@ -123,16 +123,16 @@ internal static class MvcsModelBuilderExtensions
 
     private static void ConfigureCfg(ModelBuilder mb)
     {
-        mb.Entity<TipoUnidad>(e => { e.ToTable("TiposUnidad", "Cfg"); e.HasKey(x => x.TipoUnidadId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<Ubigeo>(e => { e.ToTable("Ubigeos", "Cfg"); e.HasKey(x => x.UbigeoId); e.HasIndex(x => x.CodigoUbigeo).IsUnique(); });
-        mb.Entity<EtapaProyecto>(e => { e.ToTable("EtapasProyecto", "Cfg"); e.HasKey(x => x.EtapaProyectoId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<ModalidadEjecucion>(e => { e.ToTable("ModalidadesEjecucion", "Cfg"); e.HasKey(x => x.ModalidadEjecucionId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<EstadoProyecto>(e => { e.ToTable("EstadosProyecto", "Cfg"); e.HasKey(x => x.EstadoProyectoId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<MetaPriorizada>(e => { e.ToTable("MetasPriorizadas", "Cfg"); e.HasKey(x => x.MetaPriorizadaId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<CategoriaRiesgo>(e => { e.ToTable("CategoriasRiesgo", "Cfg"); e.HasKey(x => x.CategoriaRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<TipoUnidad>(e => { e.ToTable("MAE_TiposUnidad", "Cfg"); e.HasKey(x => x.TipoUnidadId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<Ubigeo>(e => { e.ToTable("MAE_Ubigeos", "Cfg"); e.HasKey(x => x.UbigeoId); e.HasIndex(x => x.CodigoUbigeo).IsUnique(); });
+        mb.Entity<EtapaProyecto>(e => { e.ToTable("MAE_EtapasProyecto", "Cfg"); e.HasKey(x => x.EtapaProyectoId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<ModalidadEjecucion>(e => { e.ToTable("MAE_ModalidadesEjecucion", "Cfg"); e.HasKey(x => x.ModalidadEjecucionId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<EstadoProyecto>(e => { e.ToTable("MAE_EstadosProyecto", "Cfg"); e.HasKey(x => x.EstadoProyectoId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<MetaPriorizada>(e => { e.ToTable("MAE_MetasPriorizadas", "Cfg"); e.HasKey(x => x.MetaPriorizadaId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<CategoriaRiesgo>(e => { e.ToTable("MAE_CategoriasRiesgo", "Cfg"); e.HasKey(x => x.CategoriaRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
         mb.Entity<EscalaProbabilidad>(e =>
         {
-            e.ToTable("EscalasProbabilidad", "Cfg");
+            e.ToTable("MAE_EscalasProbabilidad", "Cfg");
             e.HasKey(x => x.EscalaProbabilidadId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.Property(x => x.ValorNumerico).HasPrecision(5, 3);
@@ -140,37 +140,37 @@ internal static class MvcsModelBuilderExtensions
         });
         mb.Entity<EscalaImpacto>(e =>
         {
-            e.ToTable("EscalasImpacto", "Cfg");
+            e.ToTable("MAE_EscalasImpacto", "Cfg");
             e.HasKey(x => x.EscalaImpactoId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.Property(x => x.ValorNumerico).HasPrecision(5, 3);
             e.Property(x => x.ValorOeceBase).HasPrecision(5, 3);
         });
-        mb.Entity<NivelRiesgo>(e => { e.ToTable("NivelesRiesgo", "Cfg"); e.HasKey(x => x.NivelRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<EstadoRiesgo>(e => { e.ToTable("EstadosRiesgo", "Cfg"); e.HasKey(x => x.EstadoRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<EstrategiaRiesgo>(e => { e.ToTable("EstrategiasRiesgo", "Cfg"); e.HasKey(x => x.EstrategiaRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<ComponenteObra>(e => { e.ToTable("ComponentesObra", "Cfg"); e.HasKey(x => x.ComponenteObraId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<OrigenRiesgo>(e => { e.ToTable("OrigenesRiesgo", "Cfg"); e.HasKey(x => x.OrigenRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<TipoAlerta>(e => { e.ToTable("TiposAlerta", "Cfg"); e.HasKey(x => x.TipoAlertaId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<TipoEvidencia>(e => { e.ToTable("TiposEvidencia", "Cfg"); e.HasKey(x => x.TipoEvidenciaId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<FormatoReporte>(e => { e.ToTable("FormatosReporte", "Cfg"); e.HasKey(x => x.FormatoReporteId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<TipoExportacion>(e => { e.ToTable("TiposExportacion", "Cfg"); e.HasKey(x => x.TipoExportacionId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<MecanismoFuente>(e => { e.ToTable("MecanismosFuente", "Cfg"); e.HasKey(x => x.MecanismoFuenteId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<EstadoLote>(e => { e.ToTable("EstadosLote", "Cfg"); e.HasKey(x => x.EstadoLoteId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<EstadoConciliacion>(e => { e.ToTable("EstadosConciliacion", "Cfg"); e.HasKey(x => x.EstadoConciliacionId); e.HasIndex(x => x.Codigo).IsUnique(); });
-        mb.Entity<AccionPriorizacion>(e => { e.ToTable("AccionesPriorizacion", "Cfg"); e.HasKey(x => x.AccionPriorizacionId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<NivelRiesgo>(e => { e.ToTable("MAE_NivelesRiesgo", "Cfg"); e.HasKey(x => x.NivelRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<EstadoRiesgo>(e => { e.ToTable("MAE_EstadosRiesgo", "Cfg"); e.HasKey(x => x.EstadoRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<EstrategiaRiesgo>(e => { e.ToTable("MAE_EstrategiasRiesgo", "Cfg"); e.HasKey(x => x.EstrategiaRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<ComponenteObra>(e => { e.ToTable("MAE_ComponentesObra", "Cfg"); e.HasKey(x => x.ComponenteObraId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<OrigenRiesgo>(e => { e.ToTable("MAE_OrigenesRiesgo", "Cfg"); e.HasKey(x => x.OrigenRiesgoId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<TipoAlerta>(e => { e.ToTable("MAE_TiposAlerta", "Cfg"); e.HasKey(x => x.TipoAlertaId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<TipoEvidencia>(e => { e.ToTable("MAE_TiposEvidencia", "Cfg"); e.HasKey(x => x.TipoEvidenciaId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<FormatoReporte>(e => { e.ToTable("MAE_FormatosReporte", "Cfg"); e.HasKey(x => x.FormatoReporteId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<TipoExportacion>(e => { e.ToTable("MAE_TiposExportacion", "Cfg"); e.HasKey(x => x.TipoExportacionId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<MecanismoFuente>(e => { e.ToTable("MAE_MecanismosFuente", "Cfg"); e.HasKey(x => x.MecanismoFuenteId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<EstadoLote>(e => { e.ToTable("MAE_EstadosLote", "Cfg"); e.HasKey(x => x.EstadoLoteId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<EstadoConciliacion>(e => { e.ToTable("MAE_EstadosConciliacion", "Cfg"); e.HasKey(x => x.EstadoConciliacionId); e.HasIndex(x => x.Codigo).IsUnique(); });
+        mb.Entity<AccionPriorizacion>(e => { e.ToTable("MAE_AccionesPriorizacion", "Cfg"); e.HasKey(x => x.AccionPriorizacionId); e.HasIndex(x => x.Codigo).IsUnique(); });
 
-        mb.Entity<Parametro>(e => { e.ToTable("Parametros", "Cfg"); e.HasKey(x => x.ParametroId); e.HasIndex(x => x.Clave).IsUnique(); });
+        mb.Entity<Parametro>(e => { e.ToTable("GEN_Parametros", "Cfg"); e.HasKey(x => x.ParametroId); e.HasIndex(x => x.Clave).IsUnique(); });
         mb.Entity<ParametroHistorial>(e =>
         {
-            e.ToTable("ParametroHistoriales", "Cfg");
+            e.ToTable("HST_Parametros", "Cfg");
             e.HasKey(x => x.ParametroHistorialId);
             e.HasOne(x => x.Parametro).WithMany().HasForeignKey(x => x.ParametroId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
         });
         mb.Entity<UmbralRiesgo>(e =>
         {
-            e.ToTable("UmbralesRiesgo", "Cfg");
+            e.ToTable("GEN_UmbralesRiesgo", "Cfg");
             e.HasKey(x => x.UmbralRiesgoId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.Property(x => x.CorteBajaMax).HasPrecision(5, 3);
@@ -178,27 +178,27 @@ internal static class MvcsModelBuilderExtensions
         });
         mb.Entity<AnticipacionAlerta>(e =>
         {
-            e.ToTable("AnticipacionesAlerta", "Cfg");
+            e.ToTable("GEN_AnticipacionesAlerta", "Cfg");
             e.HasKey(x => x.AnticipacionAlertaId);
             e.HasOne(x => x.UnidadOrganica).WithMany().HasForeignKey(x => x.UnidadOrganicaId);
             e.HasOne(x => x.ProyectoGestion).WithMany().HasForeignKey(x => x.ProyectoGestionId);
         });
         mb.Entity<ReglaAlerta>(e =>
         {
-            e.ToTable("ReglasAlerta", "Cfg");
+            e.ToTable("GEN_ReglasAlerta", "Cfg");
             e.HasKey(x => x.ReglaAlertaId);
             e.HasIndex(x => x.TipoAlertaId).IsUnique();
             e.HasOne(x => x.TipoAlerta).WithOne(x => x.ReglaAlerta).HasForeignKey<ReglaAlerta>(x => x.TipoAlertaId);
         });
         mb.Entity<PlantillaDocumento>(e =>
         {
-            e.ToTable("PlantillasDocumento", "Cfg");
+            e.ToTable("GEN_PlantillasDocumento", "Cfg");
             e.HasKey(x => x.PlantillaDocumentoId);
             e.HasIndex(x => new { x.Codigo, x.VersionDocumento }).IsUnique();
         });
         mb.Entity<CalendarioCorte>(e =>
         {
-            e.ToTable("CalendarioCortes", "Cfg");
+            e.ToTable("GEN_CalendarioCortes", "Cfg");
             e.HasKey(x => x.CalendarioCorteId);
             e.HasIndex(x => x.Codigo).IsUnique();
         });
@@ -208,34 +208,34 @@ internal static class MvcsModelBuilderExtensions
     {
         mb.Entity<Fuente>(e =>
         {
-            e.ToTable("Fuentes", "Ext");
+            e.ToTable("MAE_Fuentes", "Ext");
             e.HasKey(x => x.FuenteId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.HasOne(x => x.MecanismoFuente).WithMany().HasForeignKey(x => x.MecanismoFuenteId);
         });
         mb.Entity<SecretoReferencia>(e =>
         {
-            e.ToTable("SecretoReferencias", "Ext");
+            e.ToTable("GEN_SecretoReferencias", "Ext");
             e.HasKey(x => x.SecretoReferenciaId);
             e.HasIndex(x => x.ClaveLogica).IsUnique();
             e.HasOne(x => x.Fuente).WithMany().HasForeignKey(x => x.FuenteId);
         });
         mb.Entity<MapeoCampo>(e =>
         {
-            e.ToTable("MapeoCampos", "Ext");
+            e.ToTable("GEN_MapeoCampos", "Ext");
             e.HasKey(x => x.MapeoCampoId);
             e.HasOne(x => x.Fuente).WithMany().HasForeignKey(x => x.FuenteId);
         });
         mb.Entity<TrabajoSincronizacion>(e =>
         {
-            e.ToTable("TrabajosSincronizacion", "Ext");
+            e.ToTable("GEN_TrabajosSincronizacion", "Ext");
             e.HasKey(x => x.TrabajoSincronizacionId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.HasOne(x => x.Fuente).WithMany().HasForeignKey(x => x.FuenteId);
         });
         mb.Entity<LoteCarga>(e =>
         {
-            e.ToTable("LotesCarga", "Ext");
+            e.ToTable("TRS_LotesCarga", "Ext");
             e.HasKey(x => x.LoteCargaId);
             e.HasOne(x => x.Fuente).WithMany().HasForeignKey(x => x.FuenteId);
             e.HasOne(x => x.TrabajoSincronizacion).WithMany().HasForeignKey(x => x.TrabajoSincronizacionId);
@@ -244,13 +244,13 @@ internal static class MvcsModelBuilderExtensions
         });
         mb.Entity<ErrorCarga>(e =>
         {
-            e.ToTable("ErroresCarga", "Ext");
+            e.ToTable("LOG_ErroresCarga", "Ext");
             e.HasKey(x => x.ErrorCargaId);
             e.HasOne(x => x.LoteCarga).WithMany(x => x.Errores).HasForeignKey(x => x.LoteCargaId);
         });
         mb.Entity<CacheSspProyecto>(e =>
         {
-            e.ToTable("CacheSspProyectos", "Ext");
+            e.ToTable("TMP_SspProyectos", "Ext");
             e.HasKey(x => x.Cui);
             e.Property(x => x.CostoInversion).HasPrecision(18, 2);
             e.Property(x => x.DeficitEstimado).HasPrecision(18, 2);
@@ -268,7 +268,7 @@ internal static class MvcsModelBuilderExtensions
         });
         mb.Entity<CacheMefPresupuesto>(e =>
         {
-            e.ToTable("CacheMefPresupuestos", "Ext");
+            e.ToTable("TMP_MefPresupuestos", "Ext");
             e.HasKey(x => x.CacheMefPresupuestoId);
             e.HasIndex(x => new { x.Cui, x.Anio, x.Mes, x.FuenteId }).IsUnique();
             e.Property(x => x.Pia).HasPrecision(18, 2);
@@ -283,7 +283,7 @@ internal static class MvcsModelBuilderExtensions
         });
         mb.Entity<CacheCurvaSOficial>(e =>
         {
-            e.ToTable("CacheCurvaSOficiales", "Ext");
+            e.ToTable("TMP_CurvaSOficiales", "Ext");
             e.HasKey(x => x.CacheCurvaSOficialId);
             e.HasIndex(x => new { x.Cui, x.FechaPunto, x.FuenteId }).IsUnique();
             e.Property(x => x.ProgramadoPct).HasPrecision(5, 2);
@@ -294,14 +294,14 @@ internal static class MvcsModelBuilderExtensions
         });
         mb.Entity<StagingCarga>(e =>
         {
-            e.ToTable("StagingCargas", "Ext");
+            e.ToTable("TMP_Cargas", "Ext");
             e.HasKey(x => x.StagingCargaId);
             e.HasOne(x => x.LoteCarga).WithMany().HasForeignKey(x => x.LoteCargaId);
             e.HasOne(x => x.Fuente).WithMany().HasForeignKey(x => x.FuenteId);
         });
         mb.Entity<CacheSspMonitoreoRaw>(e =>
         {
-            e.ToTable("CacheSspMonitoreoRaw", "Ext");
+            e.ToTable("TMP_SspMonitoreo", "Ext");
             e.HasKey(x => x.TipoSeccion);
             e.Property(x => x.HashSha256).HasMaxLength(64).IsFixedLength();
         });
@@ -311,7 +311,7 @@ internal static class MvcsModelBuilderExtensions
     {
         mb.Entity<Archivo>(e =>
         {
-            e.ToTable("Archivos", "App");
+            e.ToTable("TRS_Archivos", "App");
             e.HasKey(x => x.ArchivoId);
             e.HasIndex(x => x.DriveFileId).IsUnique();
             e.HasOne(x => x.TipoEvidencia).WithMany().HasForeignKey(x => x.TipoEvidenciaId);
@@ -320,7 +320,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<ProyectoGestion>(e =>
         {
-            e.ToTable("ProyectoGestiones", "App");
+            e.ToTable("TRS_ProyectoGestiones", "App");
             e.HasKey(x => x.ProyectoGestionId);
             e.HasIndex(x => x.Cui).IsUnique();
             e.HasOne(x => x.CacheSsp).WithOne().HasForeignKey<ProyectoGestion>(x => x.Cui);
@@ -351,7 +351,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<ProyeccionFinanciera>(e =>
         {
-            e.ToTable("ProyeccionesFinancieras", "App");
+            e.ToTable("TRS_ProyeccionesFinancieras", "App");
             e.HasKey(x => x.ProyeccionFinancieraId);
             e.HasIndex(x => new { x.ProyectoGestionId, x.Anio, x.Mes }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.Property(x => x.DevengadoProyectado).HasPrecision(18, 2);
@@ -360,7 +360,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Hito>(e =>
         {
-            e.ToTable("Hitos", "App");
+            e.ToTable("TRS_Hitos", "App");
             e.HasKey(x => x.HitoId);
             e.HasIndex(x => new { x.ProyectoGestionId, x.CodigoHito }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.HasOne(x => x.ProyectoGestion).WithMany(x => x.Hitos).HasForeignKey(x => x.ProyectoGestionId);
@@ -370,7 +370,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<HitoReprogramacion>(e =>
         {
-            e.ToTable("HitoReprogramaciones", "App");
+            e.ToTable("HST_Hitos", "App");
             e.HasKey(x => x.HitoReprogramacionId);
             e.HasOne(x => x.Hito).WithMany(x => x.Reprogramaciones).HasForeignKey(x => x.HitoId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
@@ -378,7 +378,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<SeguimientoSemanal>(e =>
         {
-            e.ToTable("SeguimientosSemanales", "App");
+            e.ToTable("TRS_SeguimientosSemanales", "App");
             e.HasKey(x => x.SeguimientoSemanalId);
             e.HasIndex(x => new { x.ProyectoGestionId, x.FechaCorte }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.Property(x => x.AvanceFisico).HasPrecision(5, 2);
@@ -390,7 +390,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<SeguimientoHito>(e =>
         {
-            e.ToTable("SeguimientoHitos", "App");
+            e.ToTable("REL_SeguimientoHitos", "App");
             e.HasKey(x => x.SeguimientoHitoId);
             e.HasIndex(x => new { x.SeguimientoSemanalId, x.HitoId }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.HasOne(x => x.SeguimientoSemanal).WithMany(x => x.SeguimientoHitos).HasForeignKey(x => x.SeguimientoSemanalId);
@@ -399,7 +399,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<RevisionRiesgo>(e =>
         {
-            e.ToTable("RevisionesRiesgo", "App");
+            e.ToTable("TRS_RevisionesRiesgo", "App");
             e.HasKey(x => x.RevisionRiesgoId);
             e.HasIndex(x => new { x.ProyectoGestionId, x.FechaRevision }).IsUnique();
             e.HasOne(x => x.ProyectoGestion).WithMany().HasForeignKey(x => x.ProyectoGestionId);
@@ -408,7 +408,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Priorizacion>(e =>
         {
-            e.ToTable("Priorizaciones", "App");
+            e.ToTable("TRS_Priorizaciones", "App");
             e.HasKey(x => x.PriorizacionId);
             e.HasIndex(x => x.ProyectoGestionId).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.HasOne(x => x.ProyectoGestion).WithOne(x => x.Priorizacion).HasForeignKey<Priorizacion>(x => x.ProyectoGestionId);
@@ -419,7 +419,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<PriorizacionHistorial>(e =>
         {
-            e.ToTable("PriorizacionHistoriales", "App");
+            e.ToTable("HST_Priorizaciones", "App");
             e.HasKey(x => x.PriorizacionHistorialId);
             e.HasOne(x => x.ProyectoGestion).WithMany().HasForeignKey(x => x.ProyectoGestionId);
             e.HasOne(x => x.AccionPriorizacion).WithMany().HasForeignKey(x => x.AccionPriorizacionId);
@@ -429,7 +429,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<ContrasteFuente>(e =>
         {
-            e.ToTable("ContrastesFuente", "App");
+            e.ToTable("TRS_ContrastesFuente", "App");
             e.HasKey(x => x.ContrasteFuenteId);
             e.HasIndex(x => new { x.ProyectoGestionId, x.MetricaCodigo, x.FechaCorte, x.FuenteIdPrimaria, x.FuenteIdSecundaria }).IsUnique();
             e.Property(x => x.ValorPrimario).HasPrecision(12, 4);
@@ -446,7 +446,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Riesgo>(e =>
         {
-            e.ToTable("Riesgos", "App");
+            e.ToTable("TRS_Riesgos", "App");
             e.HasKey(x => x.RiesgoId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.Property(x => x.PuntajeCalculado).HasPrecision(5, 3);
@@ -468,7 +468,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<RiesgoCategoria>(e =>
         {
-            e.ToTable("RiesgoCategorias", "App");
+            e.ToTable("REL_RiesgoCategorias", "App");
             e.HasKey(x => new { x.RiesgoId, x.CategoriaRiesgoId });
             e.HasOne(x => x.Riesgo).WithMany(x => x.Categorias).HasForeignKey(x => x.RiesgoId);
             e.HasOne(x => x.CategoriaRiesgo).WithMany().HasForeignKey(x => x.CategoriaRiesgoId);
@@ -476,7 +476,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<RiesgoHistorial>(e =>
         {
-            e.ToTable("RiesgoHistoriales", "App");
+            e.ToTable("HST_Riesgos", "App");
             e.HasKey(x => x.RiesgoHistorialId);
             e.Property(x => x.Puntaje).HasPrecision(5, 3);
             e.HasOne(x => x.Riesgo).WithMany(x => x.Historiales).HasForeignKey(x => x.RiesgoId);
@@ -488,14 +488,14 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<PlanAccion>(e =>
         {
-            e.ToTable("PlanAcciones", "App");
+            e.ToTable("TRS_PlanAcciones", "App");
             e.HasKey(x => x.PlanAccionId);
             e.HasOne(x => x.Riesgo).WithMany(x => x.PlanAcciones).HasForeignKey(x => x.RiesgoId);
         });
 
         mb.Entity<PlanAccionEvidencia>(e =>
         {
-            e.ToTable("PlanAccionEvidencias", "App");
+            e.ToTable("REL_PlanAccionEvidencias", "App");
             e.HasKey(x => x.PlanAccionEvidenciaId);
             e.HasIndex(x => new { x.PlanAccionId, x.ArchivoId }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.HasOne(x => x.PlanAccion).WithMany(x => x.Evidencias).HasForeignKey(x => x.PlanAccionId);
@@ -505,7 +505,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<RiesgoSugerencia>(e =>
         {
-            e.ToTable("RiesgoSugerencias", "App");
+            e.ToTable("GEN_RiesgoSugerencias", "App");
             e.HasKey(x => x.RiesgoSugerenciaId);
             e.HasOne(x => x.EscalaProbabilidad).WithMany().HasForeignKey(x => x.EscalaProbabilidadId);
             e.HasOne(x => x.EscalaImpacto).WithMany().HasForeignKey(x => x.EscalaImpactoId);
@@ -513,7 +513,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Compromiso>(e =>
         {
-            e.ToTable("Compromisos", "App");
+            e.ToTable("TRS_Compromisos", "App");
             e.HasKey(x => x.CompromisoId);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.Property(x => x.TipoCompromiso).HasMaxLength(20).HasDefaultValue("Compromiso");
@@ -523,7 +523,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<CompromisoHistorial>(e =>
         {
-            e.ToTable("CompromisoHistoriales", "App");
+            e.ToTable("HST_Compromisos", "App");
             e.HasKey(x => x.CompromisoHistorialId);
             e.HasOne(x => x.Compromiso).WithMany(x => x.Historiales).HasForeignKey(x => x.CompromisoId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
@@ -531,7 +531,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<CompromisoEvidencia>(e =>
         {
-            e.ToTable("CompromisoEvidencias", "App");
+            e.ToTable("REL_CompromisoEvidencias", "App");
             e.HasKey(x => x.CompromisoEvidenciaId);
             e.HasIndex(x => new { x.CompromisoId, x.ArchivoId }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.HasOne(x => x.Compromiso).WithMany(x => x.Evidencias).HasForeignKey(x => x.CompromisoId);
@@ -541,7 +541,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Alerta>(e =>
         {
-            e.ToTable("Alertas", "App");
+            e.ToTable("TRS_Alertas", "App");
             e.HasKey(x => x.AlertaId);
             e.HasIndex(x => x.ClaveDeduplicacion).IsUnique();
             e.HasOne(x => x.TipoAlerta).WithMany().HasForeignKey(x => x.TipoAlertaId);
@@ -554,7 +554,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Notificacion>(e =>
         {
-            e.ToTable("Notificaciones", "App");
+            e.ToTable("TRS_Notificaciones", "App");
             e.HasKey(x => x.NotificacionId);
             e.HasOne(x => x.Alerta).WithMany().HasForeignKey(x => x.AlertaId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
@@ -562,7 +562,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<NotificacionLectura>(e =>
         {
-            e.ToTable("NotificacionLecturas", "App");
+            e.ToTable("REL_NotificacionLecturas", "App");
             e.HasKey(x => new { x.NotificacionId, x.UsuarioId });
             e.HasOne(x => x.Notificacion).WithMany().HasForeignKey(x => x.NotificacionId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
@@ -570,7 +570,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<GeneracionAyudaMemoria>(e =>
         {
-            e.ToTable("GeneracionesAyudaMemoria", "App");
+            e.ToTable("TRS_GeneracionesAyudaMemoria", "App");
             e.HasKey(x => x.GeneracionAyudaMemoriaId);
             e.HasIndex(x => x.CodigoVerificacion).IsUnique();
             e.HasOne(x => x.ProyectoGestion).WithMany().HasForeignKey(x => x.ProyectoGestionId);
@@ -582,7 +582,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Exportacion>(e =>
         {
-            e.ToTable("Exportaciones", "App");
+            e.ToTable("TRS_Exportaciones", "App");
             e.HasKey(x => x.ExportacionId);
             e.HasIndex(x => x.CodigoVerificacion).IsUnique();
             e.HasOne(x => x.TipoExportacion).WithMany().HasForeignKey(x => x.TipoExportacionId);
@@ -593,14 +593,14 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<CorteCerrado>(e =>
         {
-            e.ToTable("CortesCerrados", "App");
+            e.ToTable("TRS_CortesCerrados", "App");
             e.HasKey(x => x.CorteCerradoId);
             e.HasIndex(x => new { x.TipoCorte, x.PeriodoClave }).IsUnique();
         });
 
         mb.Entity<ProyeccionMensual>(e =>
         {
-            e.ToTable("ProyeccionesMensuales", "App");
+            e.ToTable("TRS_ProyeccionesMensuales", "App");
             e.HasKey(x => x.ProyeccionMensualId);
             e.HasIndex(x => new { x.ProyectoGestionId, x.AnioMes }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.Property(x => x.AvanceFisicoEsperado).HasPrecision(5, 2);
@@ -610,7 +610,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<ProyeccionMensualSemana>(e =>
         {
-            e.ToTable("ProyeccionMensualSemanas", "App");
+            e.ToTable("TRS_ProyeccionMensualSemanas", "App");
             e.HasKey(x => x.ProyeccionSemanaId);
             e.HasIndex(x => new { x.ProyeccionMensualId, x.OrdenSemana }).IsUnique();
             e.Property(x => x.AvanceFisicoEsperado).HasPrecision(5, 2);
@@ -619,7 +619,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<CartaFianza>(e =>
         {
-            e.ToTable("CartasFianza", "App");
+            e.ToTable("TRS_CartasFianza", "App");
             e.HasKey(x => x.CartaFianzaId);
             e.Property(x => x.Monto).HasPrecision(18, 2);
             e.HasOne(x => x.ProyectoGestion).WithMany().HasForeignKey(x => x.ProyectoGestionId);
@@ -627,7 +627,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<Valorizacion>(e =>
         {
-            e.ToTable("Valorizaciones", "App");
+            e.ToTable("TRS_Valorizaciones", "App");
             e.HasKey(x => x.ValorizacionId);
             e.HasIndex(x => new { x.ProyectoGestionId, x.NumeroValorizacion }).IsUnique().HasFilter("[Eliminado] = 'N'");
             e.Property(x => x.Monto).HasPrecision(18, 2);
@@ -636,7 +636,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<DestrabeFicha>(e =>
         {
-            e.ToTable("DestrabeFichas", "App");
+            e.ToTable("TRS_DestrabeFichas", "App");
             e.HasKey(x => x.DestrabeFichaId);
             e.Property(x => x.VersionRegistro).HasColumnName("Version");
             e.HasIndex(x => x.ProyectoGestionId).IsUnique().HasFilter("[Eliminado] = 'N'");
@@ -647,7 +647,7 @@ internal static class MvcsModelBuilderExtensions
 
         mb.Entity<DestrabeCarga>(e =>
         {
-            e.ToTable("DestrabeCargas", "App");
+            e.ToTable("TRS_DestrabeCargas", "App");
             e.HasKey(x => x.DestrabeCargaId);
         });
     }
@@ -656,21 +656,21 @@ internal static class MvcsModelBuilderExtensions
     {
         mb.Entity<EventoAuditoria>(e =>
         {
-            e.ToTable("Eventos", "Aud");
+            e.ToTable("AUD_Eventos", "Aud");
             e.HasKey(x => x.EventoId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
         });
 
         mb.Entity<SesionAuditoria>(e =>
         {
-            e.ToTable("SesionAuditorias", "Aud");
+            e.ToTable("AUD_Sesiones", "Aud");
             e.HasKey(x => x.SesionAuditoriaId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
         });
 
         mb.Entity<AccesoDenegado>(e =>
         {
-            e.ToTable("AccesosDenegados", "Aud");
+            e.ToTable("AUD_AccesosDenegados", "Aud");
             e.HasKey(x => x.AccesoDenegadoId);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId);
         });
