@@ -14,7 +14,10 @@ public sealed record AlertEvaluationConfig(
     UmbralRiesgo UmbralRiesgoVigente,
     IReadOnlyDictionary<long, (int DiasHito, int DiasAccion)> AnticipacionPorUnidad,
     IReadOnlyDictionary<long, (int DiasHito, int DiasAccion)> AnticipacionPorProyecto,
-    IReadOnlySet<string>? ReglasHabilitadas = null);
+    IReadOnlySet<string>? ReglasHabilitadas = null,
+    decimal UmbralAtrasoPct = 80m,
+    decimal UmbralDesfaseFisFinPct = 15m,
+    int DiasA18CartaFianza = 30);
 
 public sealed record AlertHitoInput(
     long HitoId,
@@ -68,7 +71,11 @@ public sealed record AlertProjectInput(
     DateOnly? UltimaRevisionRiesgos,
     IReadOnlyList<AlertHitoInput> Hitos,
     IReadOnlyList<AlertRiesgoInput> Riesgos,
-    IReadOnlyList<AlertContrasteInput> Contrastes);
+    IReadOnlyList<AlertContrasteInput> Contrastes,
+    decimal? AvanceFisicoProg = null,
+    string? EstadoObra = null,
+    bool EsParalizada = false,
+    IReadOnlyList<DateOnly>? CartasFianzaVencimientos = null);
 
 public sealed record EvaluatedAlert(
     string TipoAlertaCodigo,
@@ -272,7 +279,86 @@ public sealed class AlertEvaluationService(
                     $"A08:{p.ProyectoGestionId}"));
             }
 
-            // A18: Discrepancia de avance físico entre SSP y segunda fuente (Decisión D3)
+            // A10: Obra atrasada (< atrPct % del avance programado o subestado Atrasada en SSP)
+            if (IsEnabled("A10"))
+            {
+                var atrasadaPorUmbral = p.AvanceFisicoProg is > 0m && p.AvanceFisicoReal.HasValue
+                    && p.AvanceFisicoReal.Value < p.AvanceFisicoProg.Value * (config.UmbralAtrasoPct / 100m);
+                var atrasadaPorSsp = !string.IsNullOrWhiteSpace(p.EstadoObra)
+                    && p.EstadoObra.Contains("Atrasad", StringComparison.OrdinalIgnoreCase);
+
+                if (atrasadaPorUmbral || atrasadaPorSsp)
+                {
+                    var txt = atrasadaPorUmbral
+                        ? $"Avance físico {p.AvanceFisicoReal:0.#} % frente a {p.AvanceFisicoProg:0.#} % programado (umbral {config.UmbralAtrasoPct:0} %)"
+                        : $"Estado reportado en SSP: {p.EstadoObra}";
+                    results.Add(new EvaluatedAlert(
+                        "A10", "Alta", p.ProyectoGestionId, null, null, null, null,
+                        txt, "Obra atrasada", corte, corte,
+                        $"A10:{p.ProyectoGestionId}"));
+                }
+            }
+
+            // A18 / A19: Cartas fianza por vencer (<= 30 días) y vencidas (< fecha corte), ignorando fechas anómalas (ej. 2109)
+            if (p.CartasFianzaVencimientos is { Count: > 0 })
+            {
+                var idxCf = 0;
+                foreach (var vence in p.CartasFianzaVencimientos)
+                {
+                    idxCf++;
+                    if (!IsValidOperationalDate(vence, config.AnioFiscal)) continue;
+                    var diasCf = projectionService.DiffDays(vence, corte);
+                    if (diasCf < 0 && IsEnabled("A19"))
+                    {
+                        var absD = Math.Abs(diasCf);
+                        results.Add(new EvaluatedAlert(
+                            "A19", "Crítica", p.ProyectoGestionId, null, null, null, null,
+                            $"Carta fianza vencida el {ProjectProjectionService.FormatShort(vence)}",
+                            $"Vencida hace {absD} {(absD == 1 ? "día" : "días")}", vence, corte,
+                            $"A19:{p.ProyectoGestionId}:CF{idxCf}"));
+                    }
+                    else if (diasCf >= 0 && diasCf <= config.DiasA18CartaFianza && IsEnabled("A18"))
+                    {
+                        var sit = diasCf == 0 ? "Vence hoy" : $"Vence en {diasCf} {(diasCf == 1 ? "día" : "días")}";
+                        results.Add(new EvaluatedAlert(
+                            "A18", "Alta", p.ProyectoGestionId, null, null, null, null,
+                            $"Carta fianza próxima a vencer ({ProjectProjectionService.FormatShort(vence)})",
+                            sit, vence, corte,
+                            $"A18:{p.ProyectoGestionId}:CF{idxCf}"));
+                    }
+                }
+            }
+
+            // A20: Desfase físico vs. financiero (> dfPct puntos)
+            if (IsEnabled("A20") && p.AvanceFisicoReal.HasValue && p.Pim > 0m)
+            {
+                var finPct = Math.Clamp((p.Devengado / p.Pim) * 100m, 0m, 100m);
+                var brecha = Math.Abs(p.AvanceFisicoReal.Value - finPct);
+                if (brecha > config.UmbralDesfaseFisFinPct)
+                {
+                    results.Add(new EvaluatedAlert(
+                        "A20", "Alta", p.ProyectoGestionId, null, null, null, null,
+                        $"Físico {p.AvanceFisicoReal.Value:0.#} % vs. Financiero {finPct:0.#} % (brecha {brecha:0.#} pts)",
+                        $"Supera umbral de {config.UmbralDesfaseFisFinPct:0} pts", corte, corte,
+                        $"A20:{p.ProyectoGestionId}"));
+                }
+            }
+
+            // A21: En peligro de paralizarse / obra paralizada
+            if (IsEnabled("A21")
+                && (p.EsParalizada
+                    || (!string.IsNullOrWhiteSpace(p.EstadoObra)
+                        && (p.EstadoObra.Contains("Paraliz", StringComparison.OrdinalIgnoreCase)
+                            || p.EstadoObra.Contains("Suspens", StringComparison.OrdinalIgnoreCase)))))
+            {
+                results.Add(new EvaluatedAlert(
+                    "A21", "Crítica", p.ProyectoGestionId, null, null, null, null,
+                    $"Estado de obra: {p.EstadoObra ?? "Paralizada"}",
+                    "Requiere seguimiento de destrabe", corte, corte,
+                    $"A21:{p.ProyectoGestionId}"));
+            }
+
+            // Contrastes de fuentes pendientes (se mantiene trazabilidad sin colisionar con A18 Carta Fianza)
             if (IsEnabled("A18"))
             {
                 foreach (var c in p.Contrastes)
@@ -295,4 +381,11 @@ public sealed class AlertEvaluationService(
             .ThenBy(a => a.TipoAlertaCodigo, StringComparer.Ordinal)
             .ToList();
     }
+
+    /// <summary>
+    /// Regla de calidad de datos V1: fechas con año mal digitado en origen (ej. 2109) se consideran
+    /// "dato observado" y nunca se utilizan en cálculos de plazo ni alertas.
+    /// </summary>
+    public static bool IsValidOperationalDate(DateOnly date, int anioFiscal)
+        => date.Year >= 1990 && date.Year <= anioFiscal + 15;
 }

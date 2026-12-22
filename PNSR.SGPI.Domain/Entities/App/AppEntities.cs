@@ -133,6 +133,12 @@ public sealed class Hito : SoftDeletableEntity
     public DateOnly? FechaCorte { get; set; }
     public long? LoteCargaId { get; set; }
     public string? HashRegistro { get; set; }
+    public long? UsuarioRegistroId { get; set; }
+    public DateTimeOffset? FechaRegistro { get; set; }
+    public string EstadoValidacion { get; set; } = "VALIDADO";
+    public long? UsuarioValidacionId { get; set; }
+    public DateTimeOffset? FechaValidacion { get; set; }
+    public string? MotivoRetiro { get; set; }
 
     public ProyectoGestion? ProyectoGestion { get; set; }
     public Ext.Fuente? Fuente { get; set; }
