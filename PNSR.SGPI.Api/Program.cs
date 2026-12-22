@@ -215,6 +215,58 @@ var healthOptions = new HealthCheckOptions
 app.MapHealthChecks("/health", healthOptions);
 app.MapHealthChecks("/health/ready", healthOptions);
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+
+app.MapGet("/", (IHostEnvironment env) =>
+{
+    var showSwagger = env.IsDevelopment() || env.IsEnvironment("QAS");
+    var limaTime = TimeZoneInfo.ConvertTimeFromUtc(
+        DateTime.UtcNow,
+        TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "SA Pacific Standard Time" : "America/Lima"));
+    var swaggerItem = showSwagger
+        ? """<li><a href="/swagger">/swagger</a> — Documentación OpenAPI</li>"""
+        : string.Empty;
+
+    var html = $$"""
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIGEPIR API · PNSR</title>
+  <style>
+    body { font-family: system-ui, sans-serif; color: #2b3341; max-width: 640px; margin: 3rem auto; padding: 0 1rem; line-height: 1.6; }
+    h1 { font-size: 1.35rem; margin-bottom: 0.25rem; }
+    p, li { font-size: 0.95rem; }
+    a { color: #0b6ac2; }
+    hr { border: 0; border-top: 1px solid #dce3ec; margin: 1.25rem 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>SIGEPIR — Servicio API REST v1</h1>
+    <p>Programa Nacional de Saneamiento Rural (PNSR) · MVCS</p>
+    <hr />
+    <ul>
+      <li><strong>Estado:</strong> Operativo (HTTP 200 OK)</li>
+      <li><strong>Ambiente:</strong> {{System.Net.WebUtility.HtmlEncode(env.EnvironmentName)}}</li>
+      <li><strong>Ruta base API:</strong> /api/v1</li>
+      <li><strong>Hora del servidor (Lima):</strong> {{limaTime:yyyy-MM-dd HH:mm:ss}}</li>
+    </ul>
+    <p><strong>Endpoints de verificación:</strong></p>
+    <ul>
+      <li><a href="/health/live">/health/live</a> — Estado del servicio</li>
+      <li><a href="/health/ready">/health/ready</a> — Disponibilidad de base de datos</li>
+      {{swaggerItem}}
+    </ul>
+    <hr />
+    <p>Este servidor aloja únicamente el Backend API REST de SIGEPIR.</p>
+  </main>
+</body>
+</html>
+""";
+    return Results.Content(html, "text/html; charset=utf-8");
+}).AllowAnonymous().ExcludeFromDescription();
+
 app.MapControllers();
 
 app.Run();
