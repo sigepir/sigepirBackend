@@ -16,7 +16,11 @@ Scripts ordenados para **instalación limpia desde cero** en SQL Server (convenc
 | 4 | `03_CreateTables_Ext_App_Aud.sql` | Tablas externas (`CacheSsp*`, `CacheMef*`, `CacheCurvaS*`), operativas (`ProyectoGestiones`, `Riesgos`, `DestrabeFichas`, `Archivos`, `Notificaciones`, `CortesCerrados`) y auditoría | **SÍ** |
 | 5 | `04_ForeignKeys_Indexes.sql` | Claves foráneas, índices de rendimiento y vista `[App].[vw_ProyectoConsolidado]` | **SÍ** |
 | 6 | `05_Security_u_sigepir.sql` | Crea el login/usuario `[u_sigepir]` con permisos mínimos de aplicación (cambiar contraseña en PROD antes de ejecutar) | **SÍ** |
-| 7 | `06_Seeds_Iniciales.sql` | Catálogos maestros, fuentes (`SSP`, `SSI_MEF`, `INVIERTE_PE`, `SEACE_OECE`, `SIAF_OGEI`, `SIGA_OGEI`), roles, permisos v25, menús dinámicos y parámetros globales | **SÍ** |
+| 7 | `06_Seeds_Iniciales.sql` | Catálogos maestros, fuentes (`SSP`, `SSI_MEF`, `INVIERTE_PE`, `SEACE_OECE`, `SIAF_OGEI`, `SIGA_OGEI`), roles, permisos v25, menús dinámicos, parámetros UPP v27.2 (feriados, umbrales) y catálogo completo de alertas `A01`–`A21` | **SÍ** |
+
+> **Documentación técnica generada (`LI-OTI.001` / `LI-OTI.002`):**
+> - [DICCIONARIO_DATOS.md](DICCIONARIO_DATOS.md): diccionario completo de las 85 tablas y columnas con clasificación de seguridad (`Pública` / `Confidencial` / `Reservada`).
+> - [DIAGRAMA_ER.md](DIAGRAMA_ER.md): diagrama Entidad-Relación actualizado en Mermaid.
 
 > **Importante en Producción:** Después de ejecutar `00` a `06`:
 > 1. Cambiar la contraseña del login `[u_sigepir]` y del usuario administrador inicial en `[Sec].[Usuarios]`.

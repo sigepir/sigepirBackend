@@ -9,9 +9,9 @@ SET NOCOUNT ON;
 GO
 
 -- [Ext]
-IF OBJECT_ID(N'[Ext].[Fuentes]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[MAE_Fuentes]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[Fuentes] (
+    CREATE TABLE [Ext].[MAE_Fuentes] (
         [FuenteId]            BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [Nombre]              NVARCHAR(150)        NOT NULL,
@@ -36,9 +36,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[SecretoReferencias]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[GEN_SecretoReferencias]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[SecretoReferencias] (
+    CREATE TABLE [Ext].[GEN_SecretoReferencias] (
         [SecretoReferenciaId] BIGINT IDENTITY(1,1) NOT NULL,
         [FuenteId]            BIGINT               NOT NULL,
         [ClaveLogica]         VARCHAR(100)         NOT NULL,
@@ -62,9 +62,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[MapeoCampos]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[GEN_MapeoCampos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[MapeoCampos] (
+    CREATE TABLE [Ext].[GEN_MapeoCampos] (
         [MapeoCampoId]        BIGINT IDENTITY(1,1) NOT NULL,
         [FuenteId]            BIGINT               NOT NULL,
         [CampoOrigen]         VARCHAR(120)         NOT NULL,
@@ -90,9 +90,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[TrabajosSincronizacion]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[GEN_TrabajosSincronizacion]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[TrabajosSincronizacion] (
+    CREATE TABLE [Ext].[GEN_TrabajosSincronizacion] (
         [TrabajoSincronizacionId] BIGINT IDENTITY(1,1) NOT NULL,
         [FuenteId]                BIGINT               NOT NULL,
         [Codigo]                  VARCHAR(60)          NOT NULL,
@@ -119,9 +119,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[LotesCarga]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[TRS_LotesCarga]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[LotesCarga] (
+    CREATE TABLE [Ext].[TRS_LotesCarga] (
         [LoteCargaId]             BIGINT IDENTITY(1,1) NOT NULL,
         [FuenteId]                BIGINT               NOT NULL,
         [TrabajoSincronizacionId] BIGINT               NULL,
@@ -147,9 +147,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[ErroresCarga]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[LOG_ErroresCarga]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[ErroresCarga] (
+    CREATE TABLE [Ext].[LOG_ErroresCarga] (
         [ErrorCargaId]        BIGINT IDENTITY(1,1) NOT NULL,
         [LoteCargaId]         BIGINT               NOT NULL,
         [ClaveRegistro]       VARCHAR(80)          NULL,
@@ -166,9 +166,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[CacheSspProyectos]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[TMP_SspProyectos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[CacheSspProyectos] (
+    CREATE TABLE [Ext].[TMP_SspProyectos] (
         [Cui]                  VARCHAR(15)       NOT NULL,
         [NombreOficial]        NVARCHAR(600)     NOT NULL,
         [UnidadSspCodigo]      VARCHAR(30)       NOT NULL,
@@ -206,9 +206,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[CacheMefPresupuestos]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[TMP_MefPresupuestos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[CacheMefPresupuestos] (
+    CREATE TABLE [Ext].[TMP_MefPresupuestos] (
         [CacheMefPresupuestoId] BIGINT IDENTITY(1,1) NOT NULL,
         [Cui]                   VARCHAR(15)          NOT NULL,
         [Anio]                  SMALLINT             NOT NULL,
@@ -236,9 +236,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[CacheCurvaSOficiales]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[TMP_CurvaSOficiales]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[CacheCurvaSOficiales] (
+    CREATE TABLE [Ext].[TMP_CurvaSOficiales] (
         [CacheCurvaSOficialId] BIGINT IDENTITY(1,1) NOT NULL,
         [Cui]                  VARCHAR(15)          NOT NULL,
         [FechaPunto]           DATE                 NOT NULL,
@@ -259,9 +259,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[StagingCargas]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[TMP_Cargas]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[StagingCargas] (
+    CREATE TABLE [Ext].[TMP_Cargas] (
         [StagingCargaId]      BIGINT IDENTITY(1,1) NOT NULL,
         [LoteCargaId]         BIGINT               NOT NULL,
         [FuenteId]            BIGINT               NOT NULL,
@@ -281,24 +281,28 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Ext].[CacheSspMonitoreoRaw]', N'U') IS NULL
+IF OBJECT_ID(N'[Ext].[TMP_SspMonitoreo]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Ext].[CacheSspMonitoreoRaw] (
+    CREATE TABLE [Ext].[TMP_SspMonitoreo] (
         [TipoSeccion]           TINYINT              NOT NULL,
         [PayloadGzip]           VARBINARY(MAX)       NOT NULL,
         [TotalRegistros]        INT                  NOT NULL,
         [HashSha256]            CHAR(64)             NOT NULL,
-        [FechaActualizacionUtc] DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_CacheSspMonitoreoRaw_Fecha] DEFAULT (SYSDATETIMEOFFSET()),
-        CONSTRAINT [PK_CacheSspMonitoreoRaw] PRIMARY KEY CLUSTERED ([TipoSeccion]) WITH (FILLFACTOR = 90),
-        CONSTRAINT [CK_CacheSspMonitoreoRaw_Tipo] CHECK ([TipoSeccion] BETWEEN 1 AND 10)
+        [FechaActualizacionUtc] DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_TMP_SspMonitoreo_FechaAct] DEFAULT (SYSDATETIMEOFFSET()),
+        [UsuarioCreacion]       NVARCHAR(100)        NOT NULL CONSTRAINT [DK_TMP_SspMonitoreo_UsrCrea] DEFAULT (N'SISTEMA'),
+        [FechaCreacion]         DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DK_TMP_SspMonitoreo_FecCrea] DEFAULT (SYSDATETIMEOFFSET()),
+        [UsuarioModificacion]   NVARCHAR(100)        NULL,
+        [FechaModificacion]     DATETIMEOFFSET(0)    NULL,
+        CONSTRAINT [PK_TMP_SspMonitoreo] PRIMARY KEY CLUSTERED ([TipoSeccion]) WITH (FILLFACTOR = 90),
+        CONSTRAINT [CK_TMP_SspMonitoreo_Tipo] CHECK ([TipoSeccion] BETWEEN 1 AND 10)
     );
 END;
 GO
 
 -- [App]
-IF OBJECT_ID(N'[App].[Archivos]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Archivos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Archivos] (
+    CREATE TABLE [App].[TRS_Archivos] (
         [ArchivoId]           BIGINT IDENTITY(1,1) NOT NULL,
         [Proveedor]           VARCHAR(30)          NOT NULL CONSTRAINT [DK_Archivos_Proveedor] DEFAULT ('GOOGLE_DRIVE'),
         [DriveFileId]         VARCHAR(200)         NOT NULL,
@@ -335,9 +339,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[ProyectoGestiones]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_ProyectoGestiones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[ProyectoGestiones] (
+    CREATE TABLE [App].[TRS_ProyectoGestiones] (
         [ProyectoGestionId]     BIGINT IDENTITY(1,1) NOT NULL,
         [Cui]                   VARCHAR(15)          NOT NULL,
         [NombreCorto]           NVARCHAR(150)        NULL,
@@ -374,9 +378,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[ProyeccionesFinancieras]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_ProyeccionesFinancieras]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[ProyeccionesFinancieras] (
+    CREATE TABLE [App].[TRS_ProyeccionesFinancieras] (
         [ProyeccionFinancieraId] BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]      BIGINT               NOT NULL,
         [Anio]                   SMALLINT             NOT NULL,
@@ -401,9 +405,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[Hitos]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Hitos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Hitos] (
+    CREATE TABLE [App].[TRS_Hitos] (
         [HitoId]              BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]   BIGINT               NOT NULL,
         [CodigoHito]          VARCHAR(40)          NOT NULL,
@@ -412,6 +416,12 @@ BEGIN
         [FechaProgramada]     DATE                 NOT NULL,
         [FechaReal]           DATE                 NULL,
         [EstadoHito]          NVARCHAR(20)         NOT NULL CONSTRAINT [DK_Hitos_EstadoHito] DEFAULT (N'Pendiente'),
+        [EstadoValidacion]    VARCHAR(20)          NOT NULL CONSTRAINT [DK_TRS_Hitos_EstadoValidacion] DEFAULT ('VALIDADO'),
+        [UsuarioRegistroId]   BIGINT               NULL,
+        [FechaRegistro]       DATETIMEOFFSET(0)    NULL,
+        [UsuarioValidacionId] BIGINT               NULL,
+        [FechaValidacion]     DATETIMEOFFSET(0)    NULL,
+        [MotivoRetiro]        NVARCHAR(300)        NULL,
         [OrigenExterno]       CHAR(1)              NOT NULL CONSTRAINT [DK_Hitos_OrigenExterno] DEFAULT ('S'),
         [FuenteId]            BIGINT               NULL,
         [FechaCorte]          DATE                 NULL,
@@ -429,6 +439,7 @@ BEGIN
         CONSTRAINT [PK_Hitos] PRIMARY KEY CLUSTERED ([HitoId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [CK_Hitos_TipoHito] CHECK ([TipoHito] IN ('T','P')),
         CONSTRAINT [CK_Hitos_EstadoHito] CHECK (([EstadoHito] = N'Pendiente' AND [FechaReal] IS NULL) OR ([EstadoHito] = N'Cumplido' AND [FechaReal] IS NOT NULL)),
+        CONSTRAINT [CK_TRS_Hitos_EstadoValidacion] CHECK ([EstadoValidacion] IN ('POR_VALIDAR', 'VALIDADO', 'RETIRADO')),
         CONSTRAINT [CK_Hitos_OrigenExterno] CHECK ([OrigenExterno] IN ('S','N')),
         CONSTRAINT [CK_Hitos_Activo] CHECK ([Activo] IN ('S','N')),
         CONSTRAINT [CK_Hitos_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
@@ -436,9 +447,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[HitoReprogramaciones]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[HST_Hitos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[HitoReprogramaciones] (
+    CREATE TABLE [App].[HST_Hitos] (
         [HitoReprogramacionId] BIGINT IDENTITY(1,1) NOT NULL,
         [HitoId]               BIGINT               NOT NULL,
         [FechaAnterior]        DATE                 NOT NULL,
@@ -455,9 +466,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[SeguimientosSemanales]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_SeguimientosSemanales]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[SeguimientosSemanales] (
+    CREATE TABLE [App].[TRS_SeguimientosSemanales] (
         [SeguimientoSemanalId] BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]    BIGINT               NOT NULL,
         [FechaCorte]           DATE                 NOT NULL,
@@ -488,9 +499,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[SeguimientoHitos]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[REL_SeguimientoHitos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[SeguimientoHitos] (
+    CREATE TABLE [App].[REL_SeguimientoHitos] (
         [SeguimientoHitoId]    BIGINT IDENTITY(1,1) NOT NULL,
         [SeguimientoSemanalId] BIGINT               NOT NULL,
         [HitoId]               BIGINT               NOT NULL,
@@ -509,9 +520,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[RevisionesRiesgo]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_RevisionesRiesgo]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[RevisionesRiesgo] (
+    CREATE TABLE [App].[TRS_RevisionesRiesgo] (
         [RevisionRiesgoId]    BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]   BIGINT               NOT NULL,
         [FechaRevision]       DATE                 NOT NULL,
@@ -528,9 +539,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[Priorizaciones]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Priorizaciones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Priorizaciones] (
+    CREATE TABLE [App].[TRS_Priorizaciones] (
         [PriorizacionId]      BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]   BIGINT               NOT NULL,
         [TipoPriorizacion]    NVARCHAR(20)         NOT NULL CONSTRAINT [DK_Priorizaciones_TipoPriorizacion] DEFAULT (N'Priorizado'),
@@ -556,9 +567,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[PriorizacionHistoriales]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[HST_Priorizaciones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[PriorizacionHistoriales] (
+    CREATE TABLE [App].[HST_Priorizaciones] (
         [PriorizacionHistorialId] BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]       BIGINT               NOT NULL,
         [FechaEvento]             DATE                 NOT NULL,
@@ -577,9 +588,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[ContrastesFuente]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_ContrastesFuente]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[ContrastesFuente] (
+    CREATE TABLE [App].[TRS_ContrastesFuente] (
         [ContrasteFuenteId]      BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]      BIGINT               NOT NULL,
         [MetricaCodigo]          VARCHAR(40)          NOT NULL CONSTRAINT [DK_ContrastesFuente_MetricaCodigo] DEFAULT ('AVANCE_FISICO'),
@@ -612,9 +623,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[Riesgos]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Riesgos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Riesgos] (
+    CREATE TABLE [App].[TRS_Riesgos] (
         [RiesgoId]              BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]                VARCHAR(20)          NOT NULL,
         [ProyectoGestionId]     BIGINT               NOT NULL,
@@ -664,9 +675,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[RiesgoCategorias]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[REL_RiesgoCategorias]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[RiesgoCategorias] (
+    CREATE TABLE [App].[REL_RiesgoCategorias] (
         [RiesgoId]            BIGINT            NOT NULL,
         [CategoriaRiesgoId]   BIGINT            NOT NULL,
         [UsuarioCreacion]     BIGINT            NULL,
@@ -682,9 +693,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[RiesgoHistoriales]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[HST_Riesgos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[RiesgoHistoriales] (
+    CREATE TABLE [App].[HST_Riesgos] (
         [RiesgoHistorialId]    BIGINT IDENTITY(1,1) NOT NULL,
         [RiesgoId]             BIGINT               NOT NULL,
         [FechaEvento]          DATE                 NOT NULL,
@@ -703,9 +714,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[PlanAcciones]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_PlanAcciones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[PlanAcciones] (
+    CREATE TABLE [App].[TRS_PlanAcciones] (
         [PlanAccionId]        BIGINT IDENTITY(1,1) NOT NULL,
         [RiesgoId]            BIGINT               NOT NULL,
         [OrdenVisual]         SMALLINT             NOT NULL CONSTRAINT [DK_PlanAcciones_OrdenVisual] DEFAULT (1),
@@ -732,9 +743,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[PlanAccionEvidencias]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[REL_PlanAccionEvidencias]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[PlanAccionEvidencias] (
+    CREATE TABLE [App].[REL_PlanAccionEvidencias] (
         [PlanAccionEvidenciaId] BIGINT IDENTITY(1,1) NOT NULL,
         [PlanAccionId]          BIGINT               NOT NULL,
         [ArchivoId]             BIGINT               NOT NULL,
@@ -753,9 +764,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[RiesgoSugerencias]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[GEN_RiesgoSugerencias]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[RiesgoSugerencias] (
+    CREATE TABLE [App].[GEN_RiesgoSugerencias] (
         [RiesgoSugerenciaId]   BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]               VARCHAR(30)          NULL,
         [EtapasJson]           NVARCHAR(MAX)        NOT NULL CONSTRAINT [DK_RiesgoSugerencias_EtapasJson] DEFAULT (N'[]'),
@@ -785,9 +796,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[Compromisos]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Compromisos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Compromisos] (
+    CREATE TABLE [App].[TRS_Compromisos] (
         [CompromisoId]        BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(20)          NOT NULL,
         [ProyectoGestionId]   BIGINT               NOT NULL,
@@ -818,9 +829,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[CompromisoHistoriales]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[HST_Compromisos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[CompromisoHistoriales] (
+    CREATE TABLE [App].[HST_Compromisos] (
         [CompromisoHistorialId] BIGINT IDENTITY(1,1) NOT NULL,
         [CompromisoId]          BIGINT               NOT NULL,
         [EstadoAnterior]        NVARCHAR(20)         NULL,
@@ -836,9 +847,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[CompromisoEvidencias]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[REL_CompromisoEvidencias]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[CompromisoEvidencias] (
+    CREATE TABLE [App].[REL_CompromisoEvidencias] (
         [CompromisoEvidenciaId] BIGINT IDENTITY(1,1) NOT NULL,
         [CompromisoId]          BIGINT               NOT NULL,
         [ArchivoId]             BIGINT               NOT NULL,
@@ -856,9 +867,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[Alertas]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Alertas]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Alertas] (
+    CREATE TABLE [App].[TRS_Alertas] (
         [AlertaId]            BIGINT IDENTITY(1,1) NOT NULL,
         [TipoAlertaId]        BIGINT               NOT NULL,
         [Severidad]           NVARCHAR(20)         NOT NULL,
@@ -886,9 +897,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[Notificaciones]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Notificaciones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Notificaciones] (
+    CREATE TABLE [App].[TRS_Notificaciones] (
         [NotificacionId]      BIGINT IDENTITY(1,1) NOT NULL,
         [AlertaId]            BIGINT               NULL,
         [UsuarioId]           BIGINT               NOT NULL,
@@ -906,9 +917,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[NotificacionLecturas]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[REL_NotificacionLecturas]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[NotificacionLecturas] (
+    CREATE TABLE [App].[REL_NotificacionLecturas] (
         [NotificacionId]      BIGINT            NOT NULL,
         [UsuarioId]           BIGINT            NOT NULL,
         [FechaLectura]             DATETIMEOFFSET(0) NOT NULL CONSTRAINT [DK_NotificacionLecturas_FechaLectura] DEFAULT (SYSDATETIMEOFFSET()),
@@ -921,9 +932,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[GeneracionesAyudaMemoria]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_GeneracionesAyudaMemoria]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[GeneracionesAyudaMemoria] (
+    CREATE TABLE [App].[TRS_GeneracionesAyudaMemoria] (
         [GeneracionAyudaMemoriaId] BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]        BIGINT               NOT NULL,
         [PlantillaDocumentoId]     BIGINT               NOT NULL,
@@ -943,9 +954,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[Exportaciones]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Exportaciones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Exportaciones] (
+    CREATE TABLE [App].[TRS_Exportaciones] (
         [ExportacionId]       BIGINT IDENTITY(1,1) NOT NULL,
         [CodigoVerificacion]  VARCHAR(40)          NOT NULL,
         [TipoExportacionId]   BIGINT               NOT NULL,
@@ -968,9 +979,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[CortesCerrados]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_CortesCerrados]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[CortesCerrados] (
+    CREATE TABLE [App].[TRS_CortesCerrados] (
         [CorteCerradoId]      BIGINT IDENTITY(1,1) NOT NULL,
         [TipoCorte]           VARCHAR(10)          NOT NULL,
         [PeriodoClave]        VARCHAR(10)          NOT NULL,
@@ -989,9 +1000,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[ProyeccionesMensuales]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_ProyeccionesMensuales]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[ProyeccionesMensuales] (
+    CREATE TABLE [App].[TRS_ProyeccionesMensuales] (
         [ProyeccionMensualId]  BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]    BIGINT               NOT NULL,
         [AnioMes]              CHAR(7)              NOT NULL,
@@ -1017,9 +1028,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[ProyeccionMensualSemanas]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_ProyeccionMensualSemanas]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[ProyeccionMensualSemanas] (
+    CREATE TABLE [App].[TRS_ProyeccionMensualSemanas] (
         [ProyeccionSemanaId]   BIGINT IDENTITY(1,1) NOT NULL,
         [ProyeccionMensualId]  BIGINT               NOT NULL,
         [FechaCorteSemanal]    DATE                 NOT NULL,
@@ -1037,9 +1048,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[CartasFianza]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_CartasFianza]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[CartasFianza] (
+    CREATE TABLE [App].[TRS_CartasFianza] (
         [CartaFianzaId]       BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]   BIGINT               NOT NULL,
         [TipoCartaFianza]     NVARCHAR(60)         NOT NULL,
@@ -1064,9 +1075,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[Valorizaciones]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_Valorizaciones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[Valorizaciones] (
+    CREATE TABLE [App].[TRS_Valorizaciones] (
         [ValorizacionId]      BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]   BIGINT               NOT NULL,
         [NumeroValorizacion]  INT                  NOT NULL,
@@ -1092,9 +1103,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[App].[DestrabeFichas]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_DestrabeFichas]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[DestrabeFichas] (
+    CREATE TABLE [App].[TRS_DestrabeFichas] (
         [DestrabeFichaId]         BIGINT IDENTITY(1,1) NOT NULL,
         [ProyectoGestionId]       BIGINT               NOT NULL,
         [Cui]                     NVARCHAR(20)         NOT NULL,
@@ -1122,16 +1133,16 @@ BEGIN
         [UsuarioEliminacion]      BIGINT               NULL,
         [FechaEliminacion]        DATETIMEOFFSET(0)    NULL,
         [Version]                 INT                  NOT NULL CONSTRAINT [DF_DestrabeFichas_Version] DEFAULT (1),
-        CONSTRAINT [PK_App_DestrabeFichas] PRIMARY KEY CLUSTERED ([DestrabeFichaId]) WITH (FILLFACTOR = 80),
+        CONSTRAINT [PK_TRS_DestrabeFichas] PRIMARY KEY CLUSTERED ([DestrabeFichaId]) WITH (FILLFACTOR = 80),
         CONSTRAINT [CK_DestrabeFichas_Activo] CHECK ([Activo] IN ('S','N')),
         CONSTRAINT [CK_DestrabeFichas_Eliminado] CHECK (([Eliminado] = 'N' AND [FechaEliminacion] IS NULL) OR ([Eliminado] = 'S' AND [FechaEliminacion] IS NOT NULL))
     );
 END;
 GO
 
-IF OBJECT_ID(N'[App].[DestrabeCargas]', N'U') IS NULL
+IF OBJECT_ID(N'[App].[TRS_DestrabeCargas]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [App].[DestrabeCargas] (
+    CREATE TABLE [App].[TRS_DestrabeCargas] (
         [DestrabeCargaId]         BIGINT IDENTITY(1,1) NOT NULL,
         [ArchivoNombre]           NVARCHAR(260)        NOT NULL,
         [HojaNombre]              NVARCHAR(120)        NOT NULL,
@@ -1144,15 +1155,15 @@ BEGIN
         [FechaCreacion]           DATETIMEOFFSET(0)    NOT NULL CONSTRAINT [DF_DestrabeCargas_FechaCreacion] DEFAULT (SYSDATETIMEOFFSET()),
         [UsuarioModificacion]     BIGINT               NULL,
         [FechaModificacion]       DATETIMEOFFSET(0)    NULL,
-        CONSTRAINT [PK_App_DestrabeCargas] PRIMARY KEY CLUSTERED ([DestrabeCargaId]) WITH (FILLFACTOR = 80)
+        CONSTRAINT [PK_TRS_DestrabeCargas] PRIMARY KEY CLUSTERED ([DestrabeCargaId]) WITH (FILLFACTOR = 80)
     );
 END;
 GO
 
 -- [Aud]
-IF OBJECT_ID(N'[Aud].[Eventos]', N'U') IS NULL
+IF OBJECT_ID(N'[Aud].[AUD_Eventos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Aud].[Eventos] (
+    CREATE TABLE [Aud].[AUD_Eventos] (
         [EventoId]            BIGINT IDENTITY(1,1) NOT NULL,
         [CorrelacionId]       UNIQUEIDENTIFIER     NOT NULL,
         [UsuarioId]           BIGINT               NULL,
@@ -1176,9 +1187,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Aud].[SesionAuditorias]', N'U') IS NULL
+IF OBJECT_ID(N'[Aud].[AUD_Sesiones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Aud].[SesionAuditorias] (
+    CREATE TABLE [Aud].[AUD_Sesiones] (
         [SesionAuditoriaId]   BIGINT IDENTITY(1,1) NOT NULL,
         [UsuarioId]           BIGINT               NULL,
         [CorreoIntento]       NVARCHAR(180)        NOT NULL,
@@ -1196,9 +1207,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Aud].[AccesosDenegados]', N'U') IS NULL
+IF OBJECT_ID(N'[Aud].[AUD_AccesosDenegados]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Aud].[AccesosDenegados] (
+    CREATE TABLE [Aud].[AUD_AccesosDenegados] (
         [AccesoDenegadoId]    BIGINT IDENTITY(1,1) NOT NULL,
         [CorrelacionId]       UNIQUEIDENTIFIER     NOT NULL,
         [UsuarioId]           BIGINT               NULL,

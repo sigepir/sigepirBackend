@@ -9,9 +9,9 @@ SET NOCOUNT ON;
 GO
 
 -- [Sec]
-IF OBJECT_ID(N'[Sec].[UnidadesOrganicas]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[MAE_UnidadesOrganicas]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[UnidadesOrganicas] (
+    CREATE TABLE [Sec].[MAE_UnidadesOrganicas] (
         [UnidadOrganicaId]      BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]                VARCHAR(30)          NOT NULL,
         [Nombre]                NVARCHAR(150)        NOT NULL,
@@ -37,9 +37,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[Usuarios]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[MAE_Usuarios]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[Usuarios] (
+    CREATE TABLE [Sec].[MAE_Usuarios] (
         [UsuarioId]           BIGINT IDENTITY(1,1) NOT NULL,
         [CodigoExterno]       VARCHAR(100)         NULL,
         [Correo]              NVARCHAR(180)        NOT NULL,
@@ -75,9 +75,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[PoliticasContrasena]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[GEN_PoliticasContrasena]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[PoliticasContrasena] (
+    CREATE TABLE [Sec].[GEN_PoliticasContrasena] (
         [PoliticaContrasenaId] BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]               VARCHAR(30)          NOT NULL,
         [Descripcion]          NVARCHAR(150)        NOT NULL,
@@ -109,9 +109,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[Roles]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[MAE_Roles]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[Roles] (
+    CREATE TABLE [Sec].[MAE_Roles] (
         [RolId]                BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]               VARCHAR(40)          NOT NULL,
         [CodigoFront]          VARCHAR(10)          NOT NULL,
@@ -137,9 +137,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[Permisos]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[MAE_Permisos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[Permisos] (
+    CREATE TABLE [Sec].[MAE_Permisos] (
         [PermisoId]           BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(80)          NOT NULL,
         [Modulo]              VARCHAR(50)          NOT NULL,
@@ -161,9 +161,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[RolPermisos]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[REL_RolPermisos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[RolPermisos] (
+    CREATE TABLE [Sec].[REL_RolPermisos] (
         [RolPermisoId]        BIGINT IDENTITY(1,1) NOT NULL,
         [RolId]               BIGINT               NOT NULL,
         [PermisoId]           BIGINT               NOT NULL,
@@ -184,9 +184,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[UsuarioRoles]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[REL_UsuarioRoles]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[UsuarioRoles] (
+    CREATE TABLE [Sec].[REL_UsuarioRoles] (
         [UsuarioRolId]        BIGINT IDENTITY(1,1) NOT NULL,
         [UsuarioId]           BIGINT               NOT NULL,
         [RolId]               BIGINT               NOT NULL,
@@ -210,9 +210,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[UsuarioUnidades]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[REL_UsuarioUnidades]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[UsuarioUnidades] (
+    CREATE TABLE [Sec].[REL_UsuarioUnidades] (
         [UsuarioUnidadId]     BIGINT IDENTITY(1,1) NOT NULL,
         [UsuarioId]           BIGINT               NOT NULL,
         [UnidadOrganicaId]    BIGINT               NOT NULL,
@@ -240,9 +240,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[Menus]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[MAE_Menus]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[Menus] (
+    CREATE TABLE [Sec].[MAE_Menus] (
         [MenuId]              BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(50)          NOT NULL,
         [Seccion]             NVARCHAR(40)         NOT NULL,
@@ -274,9 +274,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Sec].[Sesiones]', N'U') IS NULL
+IF OBJECT_ID(N'[Sec].[TRS_Sesiones]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Sec].[Sesiones] (
+    CREATE TABLE [Sec].[TRS_Sesiones] (
         [SesionId]            BIGINT IDENTITY(1,1) NOT NULL,
         [UsuarioId]           BIGINT               NOT NULL,
         [TokenHash]           CHAR(64)             NOT NULL,
@@ -297,9 +297,9 @@ END;
 GO
 
 -- [Cfg]
-IF OBJECT_ID(N'[Cfg].[TiposUnidad]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_TiposUnidad]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[TiposUnidad] (
+    CREATE TABLE [Cfg].[MAE_TiposUnidad] (
         [TipoUnidadId]        BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [Descripcion]         NVARCHAR(120)        NOT NULL,
@@ -322,9 +322,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[Ubigeos]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_Ubigeos]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[Ubigeos] (
+    CREATE TABLE [Cfg].[MAE_Ubigeos] (
         [UbigeoId]            BIGINT IDENTITY(1,1) NOT NULL,
         [CodigoUbigeo]        CHAR(6)              NOT NULL,
         [Departamento]        NVARCHAR(80)         NOT NULL,
@@ -350,9 +350,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[EtapasProyecto]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_EtapasProyecto]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[EtapasProyecto] (
+    CREATE TABLE [Cfg].[MAE_EtapasProyecto] (
         [EtapaProyectoId]     BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(40)          NOT NULL,
         [Descripcion]         NVARCHAR(120)        NOT NULL,
@@ -376,9 +376,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[ModalidadesEjecucion]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_ModalidadesEjecucion]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[ModalidadesEjecucion] (
+    CREATE TABLE [Cfg].[MAE_ModalidadesEjecucion] (
         [ModalidadEjecucionId] BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]               VARCHAR(40)          NOT NULL,
         [Descripcion]          NVARCHAR(120)        NOT NULL,
@@ -402,9 +402,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[EstadosProyecto]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_EstadosProyecto]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[EstadosProyecto] (
+    CREATE TABLE [Cfg].[MAE_EstadosProyecto] (
         [EstadoProyectoId]    BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(40)          NOT NULL,
         [Descripcion]         NVARCHAR(120)        NOT NULL,
@@ -428,9 +428,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[MetasPriorizadas]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_MetasPriorizadas]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[MetasPriorizadas] (
+    CREATE TABLE [Cfg].[MAE_MetasPriorizadas] (
         [MetaPriorizadaId]    BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(40)          NOT NULL,
         [Descripcion]         NVARCHAR(180)        NOT NULL,
@@ -454,9 +454,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[CategoriasRiesgo]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_CategoriasRiesgo]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[CategoriasRiesgo] (
+    CREATE TABLE [Cfg].[MAE_CategoriasRiesgo] (
         [CategoriaRiesgoId]   BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(50)          NOT NULL,
         [Descripcion]         NVARCHAR(120)        NOT NULL,
@@ -480,9 +480,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[EscalasProbabilidad]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_EscalasProbabilidad]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[EscalasProbabilidad] (
+    CREATE TABLE [Cfg].[MAE_EscalasProbabilidad] (
         [EscalaProbabilidadId] BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]               VARCHAR(30)          NOT NULL,
         [Etiqueta]             NVARCHAR(40)         NOT NULL,
@@ -508,9 +508,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[EscalasImpacto]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_EscalasImpacto]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[EscalasImpacto] (
+    CREATE TABLE [Cfg].[MAE_EscalasImpacto] (
         [EscalaImpactoId]     BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [Etiqueta]            NVARCHAR(40)         NOT NULL,
@@ -536,9 +536,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[NivelesRiesgo]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_NivelesRiesgo]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[NivelesRiesgo] (
+    CREATE TABLE [Cfg].[MAE_NivelesRiesgo] (
         [NivelRiesgoId]       BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [Descripcion]         NVARCHAR(40)         NOT NULL,
@@ -562,9 +562,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[EstadosRiesgo]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_EstadosRiesgo]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[EstadosRiesgo] (
+    CREATE TABLE [Cfg].[MAE_EstadosRiesgo] (
         [EstadoRiesgoId]      BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [Descripcion]         NVARCHAR(50)         NOT NULL,
@@ -588,9 +588,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[EstrategiasRiesgo]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_EstrategiasRiesgo]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[EstrategiasRiesgo] (
+    CREATE TABLE [Cfg].[MAE_EstrategiasRiesgo] (
         [EstrategiaRiesgoId]  BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [Descripcion]         NVARCHAR(50)         NOT NULL,
@@ -614,9 +614,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[ComponentesObra]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_ComponentesObra]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[ComponentesObra] (
+    CREATE TABLE [Cfg].[MAE_ComponentesObra] (
         [ComponenteObraId]    BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(40)          NOT NULL,
         [Descripcion]         NVARCHAR(100)        NOT NULL,
@@ -640,9 +640,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[OrigenesRiesgo]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_OrigenesRiesgo]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[OrigenesRiesgo] (
+    CREATE TABLE [Cfg].[MAE_OrigenesRiesgo] (
         [OrigenRiesgoId]      BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(40)          NOT NULL,
         [Descripcion]         NVARCHAR(100)        NOT NULL,
@@ -666,9 +666,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[TiposAlerta]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_TiposAlerta]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[TiposAlerta] (
+    CREATE TABLE [Cfg].[MAE_TiposAlerta] (
         [TipoAlertaId]        BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(10)          NOT NULL,
         [Titulo]              NVARCHAR(150)        NOT NULL,
@@ -694,9 +694,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[TiposEvidencia]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_TiposEvidencia]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[TiposEvidencia] (
+    CREATE TABLE [Cfg].[MAE_TiposEvidencia] (
         [TipoEvidenciaId]     BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(40)          NOT NULL,
         [Descripcion]         NVARCHAR(120)        NOT NULL,
@@ -720,9 +720,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[FormatosReporte]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_FormatosReporte]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[FormatosReporte] (
+    CREATE TABLE [Cfg].[MAE_FormatosReporte] (
         [FormatoReporteId]    BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [Descripcion]         NVARCHAR(80)         NOT NULL,
@@ -746,9 +746,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[TiposExportacion]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_TiposExportacion]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[TiposExportacion] (
+    CREATE TABLE [Cfg].[MAE_TiposExportacion] (
         [TipoExportacionId]   BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(10)          NOT NULL,
         [Descripcion]         NVARCHAR(120)        NOT NULL,
@@ -772,9 +772,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[MecanismosFuente]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_MecanismosFuente]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[MecanismosFuente] (
+    CREATE TABLE [Cfg].[MAE_MecanismosFuente] (
         [MecanismoFuenteId]   BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(40)          NOT NULL,
         [Descripcion]         NVARCHAR(120)        NOT NULL,
@@ -797,9 +797,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[EstadosLote]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_EstadosLote]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[EstadosLote] (
+    CREATE TABLE [Cfg].[MAE_EstadosLote] (
         [EstadoLoteId]        BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [Descripcion]         NVARCHAR(80)         NOT NULL,
@@ -822,9 +822,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[EstadosConciliacion]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_EstadosConciliacion]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[EstadosConciliacion] (
+    CREATE TABLE [Cfg].[MAE_EstadosConciliacion] (
         [EstadoConciliacionId] BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]               VARCHAR(30)          NOT NULL,
         [Descripcion]          NVARCHAR(80)         NOT NULL,
@@ -847,9 +847,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[AccionesPriorizacion]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[MAE_AccionesPriorizacion]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[AccionesPriorizacion] (
+    CREATE TABLE [Cfg].[MAE_AccionesPriorizacion] (
         [AccionPriorizacionId] BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]               VARCHAR(30)          NOT NULL,
         [Descripcion]          NVARCHAR(80)         NOT NULL,
@@ -872,9 +872,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[Parametros]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[GEN_Parametros]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[Parametros] (
+    CREATE TABLE [Cfg].[GEN_Parametros] (
         [ParametroId]         BIGINT IDENTITY(1,1) NOT NULL,
         [Clave]               VARCHAR(100)         NOT NULL,
         [Valor]               NVARCHAR(MAX)        NOT NULL,
@@ -904,9 +904,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[UmbralesRiesgo]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[GEN_UmbralesRiesgo]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[UmbralesRiesgo] (
+    CREATE TABLE [Cfg].[GEN_UmbralesRiesgo] (
         [UmbralRiesgoId]      BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [CorteBajaMax]        DECIMAL(5,3)         NOT NULL,
@@ -932,9 +932,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[ReglasAlerta]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[GEN_ReglasAlerta]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[ReglasAlerta] (
+    CREATE TABLE [Cfg].[GEN_ReglasAlerta] (
         [ReglaAlertaId]       BIGINT IDENTITY(1,1) NOT NULL,
         [TipoAlertaId]        BIGINT               NOT NULL,
         [Severidad]           NVARCHAR(20)         NOT NULL,
@@ -962,9 +962,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[PlantillasDocumento]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[GEN_PlantillasDocumento]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[PlantillasDocumento] (
+    CREATE TABLE [Cfg].[GEN_PlantillasDocumento] (
         [PlantillaDocumentoId] BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]               VARCHAR(30)          NOT NULL,
         [Nombre]               NVARCHAR(150)        NOT NULL,
@@ -990,9 +990,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[ParametroHistoriales]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[HST_Parametros]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[ParametroHistoriales] (
+    CREATE TABLE [Cfg].[HST_Parametros] (
         [ParametroHistorialId] BIGINT IDENTITY(1,1) NOT NULL,
         [ParametroId]          BIGINT               NOT NULL,
         [ValorAnterior]        NVARCHAR(MAX)        NULL,
@@ -1008,9 +1008,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[AnticipacionesAlerta]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[GEN_AnticipacionesAlerta]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[AnticipacionesAlerta] (
+    CREATE TABLE [Cfg].[GEN_AnticipacionesAlerta] (
         [AnticipacionAlertaId] BIGINT IDENTITY(1,1) NOT NULL,
         [UnidadOrganicaId]     BIGINT               NULL,
         [ProyectoGestionId]    BIGINT               NULL,
@@ -1037,9 +1037,9 @@ BEGIN
 END;
 GO
 
-IF OBJECT_ID(N'[Cfg].[CalendarioCortes]', N'U') IS NULL
+IF OBJECT_ID(N'[Cfg].[GEN_CalendarioCortes]', N'U') IS NULL
 BEGIN
-    CREATE TABLE [Cfg].[CalendarioCortes] (
+    CREATE TABLE [Cfg].[GEN_CalendarioCortes] (
         [CalendarioCorteId]   BIGINT IDENTITY(1,1) NOT NULL,
         [Codigo]              VARCHAR(30)          NOT NULL,
         [DiaAperturaSemanal]  TINYINT              NOT NULL,

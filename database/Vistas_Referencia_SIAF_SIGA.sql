@@ -1,6 +1,20 @@
--- Vistas_Referencia_SIAF_SIGA.sql
--- Integración de solo lectura con SIGEPIR (PNSR).
--- Vistas 1 y 2: BD SIAF (OGEI) | Vista 3: BD SIGA_1443 (validada contra esquema real SIGA_1443).
+/* ============================================================================
+   Script:       Vistas_Referencia_SIAF_SIGA.sql
+   Descripción:  Vistas de solo lectura en servidores OGEI (SIAF y SIGA_1443)
+                 para consumo controlado desde SIGEPIR (PNSR — MVCS).
+   Parámetros:   Ninguno (vistas de consulta por CUI y año fiscal).
+   Retorno:      1) vw_SIGEPIR_SIAF_Presupuesto (anual)
+                 2) vw_SIGEPIR_SIAF_DevengadoMensual (mensual 01..12)
+                 3) vw_SIGEPIR_SIGA_ContratosProcesos (contratos y órdenes)
+   Autor creación:      Equipo SIGEPIR — PNSR / MVCS
+   Fecha creación:      2026-12-16
+   Autor modificación:  Equipo SIGEPIR — PNSR / MVCS
+   Fecha modificación:  2026-12-22
+   Versión:             2.1 (Validada contra esquema real SIGA_1443 y LI-OTI.002)
+   Cambios importantes: Separación en Bloque 1 (SIAF) y Bloque 2 (SIGA_1443);
+                        corrección de NRO_CONTRATO, dbo.META, SIG_ORDEN_PRESUPUESTO,
+                        VALOR_SOLES y TRY_CAST en MES.
+   ============================================================================ */
 
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;

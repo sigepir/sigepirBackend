@@ -13,7 +13,7 @@ BEGIN TRANSACTION;
 
 -- 1. TABLAS MAESTRAS NORMALIZADAS ([Cfg].*) — MAYUSCULA SIN ACENTOS (LI-OTI.001)
 
-MERGE [Cfg].[TiposUnidad] AS tgt
+MERGE [Cfg].[MAE_TiposUnidad] AS tgt
 USING (VALUES
     ('OPERATIVA',     N'UNIDAD OPERATIVA'),
     ('PLANIFICACION', N'UNIDAD DE PLANIFICACION Y PRESUPUESTO'),
@@ -24,7 +24,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion]) VALUES (src.[Codigo],src.[Descripcion]);
 
-MERGE [Cfg].[EtapasProyecto] AS tgt
+MERGE [Cfg].[MAE_EtapasProyecto] AS tgt
 USING (VALUES
     ('FICHA_TECNICA',      N'FICHA TECNICA',      10),
     ('EXPEDIENTE_TECNICO', N'EXPEDIENTE TECNICO', 20),
@@ -36,7 +36,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[ModalidadesEjecucion] AS tgt
+MERGE [Cfg].[MAE_ModalidadesEjecucion] AS tgt
 USING (VALUES
     ('CONTRATA',         N'CONTRATA',               10),
     ('NUCLEO_EJECUTOR',  N'NUCLEO EJECUTOR',        20),
@@ -47,7 +47,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[EstadosProyecto] AS tgt
+MERGE [Cfg].[MAE_EstadosProyecto] AS tgt
 USING (VALUES
     ('EN_EJECUCION',   N'EN EJECUCION',   10),
     ('EN_ELABORACION', N'EN ELABORACION', 20),
@@ -58,7 +58,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[MetasPriorizadas] AS tgt
+MERGE [Cfg].[MAE_MetasPriorizadas] AS tgt
 USING (VALUES
     ('CULMINAR_OBRA',     N'CULMINAR LA OBRA',                     10),
     ('APROBAR_ET',        N'APROBAR EL EXPEDIENTE TECNICO',        20),
@@ -70,7 +70,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[CategoriasRiesgo] AS tgt
+MERGE [Cfg].[MAE_CategoriasRiesgo] AS tgt
 USING (VALUES
     ('DISENO',             N'DISENO',                   10),
     ('CLIMATOLOGICOS',     N'CLIMATOLOGICOS',           20),
@@ -91,11 +91,11 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-UPDATE [Cfg].[CategoriasRiesgo]
+UPDATE [Cfg].[MAE_CategoriasRiesgo]
 SET [Descripcion] = N'DISENO'
 WHERE [Codigo] = 'DISENO' AND [Descripcion] <> N'DISENO';
 
-MERGE [Cfg].[EscalasProbabilidad] AS tgt
+MERGE [Cfg].[MAE_EscalasProbabilidad] AS tgt
 USING (VALUES
     ('MUY_ALTA', N'Muy Alta', 0.900, 0.900, 1),
     ('ALTA',     N'Alta',     0.700, 0.700, 2),
@@ -108,7 +108,7 @@ WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Etiqueta],[ValorNumerico],[ValorOeceBase],[OrdenVisual])
     VALUES (src.[Codigo],src.[Etiqueta],src.[ValorNumerico],src.[ValorOeceBase],src.[OrdenVisual]);
 
-MERGE [Cfg].[EscalasImpacto] AS tgt
+MERGE [Cfg].[MAE_EscalasImpacto] AS tgt
 USING (VALUES
     ('MUY_BAJO', N'Muy Bajo', 0.050, 0.050, 1),
     ('BAJO',     N'Bajo',     0.100, 0.100, 2),
@@ -121,7 +121,7 @@ WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Etiqueta],[ValorNumerico],[ValorOeceBase],[OrdenVisual])
     VALUES (src.[Codigo],src.[Etiqueta],src.[ValorNumerico],src.[ValorOeceBase],src.[OrdenVisual]);
 
-MERGE [Cfg].[NivelesRiesgo] AS tgt
+MERGE [Cfg].[MAE_NivelesRiesgo] AS tgt
 USING (VALUES
     ('CRITICO',  N'CRITICO',  10),
     ('ALTA',     N'ALTA',     20),
@@ -132,7 +132,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[EstadosRiesgo] AS tgt
+MERGE [Cfg].[MAE_EstadosRiesgo] AS tgt
 USING (VALUES
     ('PROPUESTO',      N'PROPUESTO',      10),
     ('IDENTIFICADO',   N'IDENTIFICADO',   20),
@@ -145,7 +145,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[EstrategiasRiesgo] AS tgt
+MERGE [Cfg].[MAE_EstrategiasRiesgo] AS tgt
 USING (VALUES
     ('MITIGAR',    N'MITIGAR',    10),
     ('EVITAR',     N'EVITAR',     20),
@@ -156,7 +156,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[ComponentesObra] AS tgt
+MERGE [Cfg].[MAE_ComponentesObra] AS tgt
 USING (VALUES
     ('GENERAL',          N'GENERAL',               10),
     ('CAPTACION',        N'CAPTACION',             20),
@@ -170,7 +170,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[OrigenesRiesgo] AS tgt
+MERGE [Cfg].[MAE_OrigenesRiesgo] AS tgt
 USING (VALUES
     ('SEGUIMIENTO_SEMANAL', N'SEGUIMIENTO SEMANAL',           10),
     ('MATRIZ_ET',           N'MATRIZ DEL EXPEDIENTE TECNICO', 20),
@@ -181,7 +181,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[TiposEvidencia] AS tgt
+MERGE [Cfg].[MAE_TiposEvidencia] AS tgt
 USING (VALUES
     ('INFORME_SEMANAL',      N'INFORME SEMANAL',          10),
     ('ACTA',                 N'ACTA',                     20),
@@ -195,7 +195,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[FormatosReporte] AS tgt
+MERGE [Cfg].[MAE_FormatosReporte] AS tgt
 USING (VALUES
     ('PDF',           N'PDF',                 10),
     ('DOCX_BORRADOR', N'WORD (BORRADOR)',     20),
@@ -207,7 +207,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[TiposExportacion] AS tgt
+MERGE [Cfg].[MAE_TiposExportacion] AS tgt
 USING (VALUES
     ('AME', N'AYUDA MEMORIA EJECUTIVA',    10),
     ('AMR', N'AYUDA MEMORIA DE RIESGOS',   20),
@@ -219,7 +219,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[OrdenVisual]) VALUES (src.[Codigo],src.[Descripcion],src.[OrdenVisual]);
 
-MERGE [Cfg].[MecanismosFuente] AS tgt
+MERGE [Cfg].[MAE_MecanismosFuente] AS tgt
 USING (VALUES
     ('API_REST',            N'API REST INSTITUCIONAL'),
     ('DATOS_ABIERTOS_CKAN', N'DATOS ABIERTOS CKAN'),
@@ -231,7 +231,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion]) VALUES (src.[Codigo],src.[Descripcion]);
 
-MERGE [Cfg].[EstadosLote] AS tgt
+MERGE [Cfg].[MAE_EstadosLote] AS tgt
 USING (VALUES
     ('EN_PROCESO', N'EN PROCESO'),
     ('EXITOSO',    N'EXITOSO'),
@@ -242,7 +242,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion]) VALUES (src.[Codigo],src.[Descripcion]);
 
-MERGE [Cfg].[EstadosConciliacion] AS tgt
+MERGE [Cfg].[MAE_EstadosConciliacion] AS tgt
 USING (VALUES
     ('SIN_DISCREPANCIA', N'SIN DISCREPANCIA'),
     ('PENDIENTE',        N'PENDIENTE DE CONCILIACION'),
@@ -253,7 +253,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion]) VALUES (src.[Codigo],src.[Descripcion]);
 
-MERGE [Cfg].[AccionesPriorizacion] AS tgt
+MERGE [Cfg].[MAE_AccionesPriorizacion] AS tgt
 USING (VALUES
     ('INCLUSION',   N'INCLUSION'),
     ('RETIRO',      N'RETIRO'),
@@ -264,7 +264,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion]) VALUES (src.[Codigo],src.[Descripcion]);
 
-MERGE [Cfg].[TiposAlerta] AS tgt
+MERGE [Cfg].[MAE_TiposAlerta] AS tgt
 USING (VALUES
     ('A01', N'Hito vencido',                               N'Hito no cumplido con fecha programada anterior al corte',                     N'Crítica', 'S'),
     ('A02', N'Hito por vencer',                            N'Hito no cumplido dentro del plazo de anticipacion configurado',             N'Alta',    'S'),
@@ -284,11 +284,11 @@ WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Titulo],[Descripcion],[SeveridadDefecto],[ImplementadaFront])
     VALUES (src.[Codigo],src.[Titulo],src.[Descripcion],src.[SeveridadDefecto],src.[ImplementadaFront]);
 
-MERGE [Cfg].[ReglasAlerta] AS tgt
+MERGE [Cfg].[GEN_ReglasAlerta] AS tgt
 USING (
     SELECT ta.[TipoAlertaId], ta.[SeveridadDefecto] AS [Severidad],
            ta.[Titulo] AS [PlantillaTexto], ta.[Descripcion] AS [PlantillaSituacion]
-    FROM [Cfg].[TiposAlerta] AS ta
+    FROM [Cfg].[MAE_TiposAlerta] AS ta
 ) AS src
 ON tgt.[TipoAlertaId] = src.[TipoAlertaId]
 WHEN NOT MATCHED THEN
@@ -297,7 +297,7 @@ WHEN NOT MATCHED THEN
 
 -- 2. SEGURIDAD, UNIDADES ORGANICAS, RBAC, MENUS Y USUARIOS ([Sec].*)
 
-MERGE [Sec].[UnidadesOrganicas] AS tgt
+MERGE [Sec].[MAE_UnidadesOrganicas] AS tgt
 USING (
     SELECT v.[Codigo], v.[Nombre], v.[Sigla], tu.[TipoUnidadId], v.[EsUnidadConsulta]
     FROM (VALUES
@@ -307,7 +307,7 @@ USING (
         ('PIASAR',        N'Programa Integral de Agua y Saneamiento Rural',N'PIASAR',         'OPERATIVA',     'N'),
         ('AMAZONIA_RURAL',N'Programa Amazonía Rural',                      N'AMAZONÍA RURAL', 'OPERATIVA',     'N')
     ) AS v([Codigo],[Nombre],[Sigla],[TipoCod],[EsUnidadConsulta])
-    INNER JOIN [Cfg].[TiposUnidad] AS tu ON tu.[Codigo] = v.[TipoCod]
+    INNER JOIN [Cfg].[MAE_TiposUnidad] AS tu ON tu.[Codigo] = v.[TipoCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
@@ -316,11 +316,11 @@ WHEN NOT MATCHED THEN
 
 UPDATE uo
 SET [UnidadOrganicaIdPadre] = de.[UnidadOrganicaId]
-FROM [Sec].[UnidadesOrganicas] AS uo
-CROSS JOIN (SELECT [UnidadOrganicaId] FROM [Sec].[UnidadesOrganicas] WHERE [Codigo] = 'DE') AS de
+FROM [Sec].[MAE_UnidadesOrganicas] AS uo
+CROSS JOIN (SELECT [UnidadOrganicaId] FROM [Sec].[MAE_UnidadesOrganicas] WHERE [Codigo] = 'DE') AS de
 WHERE uo.[Codigo] IN ('UPP','UTP','PIASAR','AMAZONIA_RURAL') AND uo.[UnidadOrganicaIdPadre] IS NULL;
 
-MERGE [Sec].[UnidadesOrganicas] AS tgt
+MERGE [Sec].[MAE_UnidadesOrganicas] AS tgt
 USING (
     SELECT v.[Codigo], v.[Nombre], v.[Sigla], tu.[TipoUnidadId], p.[UnidadOrganicaId] AS [UnidadOrganicaIdPadre]
     FROM (VALUES
@@ -330,15 +330,15 @@ USING (
         ('AR_UGP',    N'UGP Amazonía Rural',                     N'UGP-AR',     'AMAZONIA_RURAL'),
         ('UPP_SE',    N'Sub Unidad de Seguimiento y Evaluación', N'SUSE',       'UPP')
     ) AS v([Codigo],[Nombre],[Sigla],[PadreCod])
-    INNER JOIN [Cfg].[TiposUnidad] AS tu ON tu.[Codigo] = 'SUBUNIDAD'
-    INNER JOIN [Sec].[UnidadesOrganicas] AS p ON p.[Codigo] = v.[PadreCod]
+    INNER JOIN [Cfg].[MAE_TiposUnidad] AS tu ON tu.[Codigo] = 'SUBUNIDAD'
+    INNER JOIN [Sec].[MAE_UnidadesOrganicas] AS p ON p.[Codigo] = v.[PadreCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Nombre],[Sigla],[TipoUnidadId],[UnidadOrganicaIdPadre],[EsUnidadConsulta])
     VALUES (src.[Codigo],src.[Nombre],src.[Sigla],src.[TipoUnidadId],src.[UnidadOrganicaIdPadre],'N');
 
-MERGE [Sec].[PoliticasContrasena] AS tgt
+MERGE [Sec].[GEN_PoliticasContrasena] AS tgt
 USING (VALUES
     ('ESTANDAR',      N'POLITICA ESTANDAR DE CONTRASENAS PNSR',       10, 'S', 'S', 'S', 90, 5, 15),
     ('ADMINISTRADOR', N'POLITICA REFORZADA PARA ADMINISTRADORES TI',  12, 'S', 'S', 'S', 60, 3, 30)
@@ -348,7 +348,7 @@ WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Descripcion],[LongitudMinima],[RequiereMayuscula],[RequiereNumero],[RequiereSimbolo],[CaducidadDias],[MaxIntentosFallidos],[BloqueoMinutos])
     VALUES (src.[Codigo],src.[Descripcion],src.[LongitudMinima],src.[RequiereMayuscula],src.[RequiereNumero],src.[RequiereSimbolo],src.[CaducidadDias],src.[MaxIntentosFallidos],src.[BloqueoMinutos]);
 
-MERGE [Sec].[Roles] AS tgt
+MERGE [Sec].[MAE_Roles] AS tgt
 USING (
     SELECT v.[Codigo], v.[CodigoFront], v.[Nombre], v.[Descripcion], v.[AlcanceDefecto], pc.[PoliticaContrasenaId]
     FROM (VALUES
@@ -358,14 +358,14 @@ USING (
         ('DIRECCION_EJECUTIVA',  'dir',   N'Dirección Ejecutiva',                       N'Consulta ejecutiva, compromisos de dirección, cartera priorizada y MIRA',     'TODO',   'ESTANDAR'),
         ('ADMINISTRADOR',        'admin', N'Administrador del Sistema',                 N'Gestión de usuarios, roles, permisos, menús, sincronización y auditoría',     'TODO',   'ADMINISTRADOR')
     ) AS v([Codigo],[CodigoFront],[Nombre],[Descripcion],[AlcanceDefecto],[PolCod])
-    INNER JOIN [Sec].[PoliticasContrasena] AS pc ON pc.[Codigo] = v.[PolCod]
+    INNER JOIN [Sec].[GEN_PoliticasContrasena] AS pc ON pc.[Codigo] = v.[PolCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[CodigoFront],[Nombre],[Descripcion],[AlcanceDefecto],[PoliticaContrasenaId])
     VALUES (src.[Codigo],src.[CodigoFront],src.[Nombre],src.[Descripcion],src.[AlcanceDefecto],src.[PoliticaContrasenaId]);
 
-MERGE [Sec].[Permisos] AS tgt
+MERGE [Sec].[MAE_Permisos] AS tgt
 USING (VALUES
     ('dashboard.ver',                 'dashboard',   N'Ver tablero de inicio y KPIs ejecutivos'),
     ('proyectos.ver',                 'proyectos',   N'Ver listado y ficha 360 de proyectos'),
@@ -403,7 +403,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Modulo],[Descripcion]) VALUES (src.[Codigo],src.[Modulo],src.[Descripcion]);
 
-MERGE [Sec].[RolPermisos] AS tgt
+MERGE [Sec].[REL_RolPermisos] AS tgt
 USING (
     SELECT r.[RolId], p.[PermisoId]
     FROM (VALUES
@@ -449,14 +449,14 @@ USING (
         ('ADMINISTRADOR','sincronizacion.ver'),('ADMINISTRADOR','sincronizacion.ejecutar'),('ADMINISTRADOR','auditoria.ver'),
         ('ADMINISTRADOR','admin.usuarios_roles')
     ) AS v([RolCod],[PermCod])
-    INNER JOIN [Sec].[Roles] AS r ON r.[Codigo] = v.[RolCod]
-    INNER JOIN [Sec].[Permisos] AS p ON p.[Codigo] = v.[PermCod]
+    INNER JOIN [Sec].[MAE_Roles] AS r ON r.[Codigo] = v.[RolCod]
+    INNER JOIN [Sec].[MAE_Permisos] AS p ON p.[Codigo] = v.[PermCod]
 ) AS src
 ON tgt.[RolId] = src.[RolId] AND tgt.[PermisoId] = src.[PermisoId]
 WHEN NOT MATCHED THEN
     INSERT ([RolId],[PermisoId]) VALUES (src.[RolId],src.[PermisoId]);
 
-MERGE [Sec].[Menus] AS tgt
+MERGE [Sec].[MAE_Menus] AS tgt
 USING (
     SELECT v.[Codigo], v.[Seccion], v.[Etiqueta], v.[Ruta], v.[Icono], v.[ClaseIcono], v.[TipoBadge], p.[PermisoId], v.[OrdenVisual]
     FROM (VALUES
@@ -470,41 +470,41 @@ USING (
         ('menu_reportes',    N'INFORMACIÓN', N'Reportes',           '/seguimiento/reportes',       'file-text',       NULL,                 NULL,      'reportes.ver',    80),
         ('menu_parametros',  N'INFORMACIÓN', N'Parámetros',         '/seguimiento/parametros',     'sliders',         NULL,                 NULL,      'parametros.ver',  90)
     ) AS v([Codigo],[Seccion],[Etiqueta],[Ruta],[Icono],[ClaseIcono],[TipoBadge],[PermCod],[OrdenVisual])
-    INNER JOIN [Sec].[Permisos] AS p ON p.[Codigo] = v.[PermCod]
+    INNER JOIN [Sec].[MAE_Permisos] AS p ON p.[Codigo] = v.[PermCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Seccion],[Etiqueta],[Ruta],[Icono],[ClaseIcono],[TipoBadge],[PermisoId],[OrdenVisual],[VisibleDefecto])
     VALUES (src.[Codigo],src.[Seccion],src.[Etiqueta],src.[Ruta],src.[Icono],src.[ClaseIcono],src.[TipoBadge],src.[PermisoId],src.[OrdenVisual],'S');
 
-MERGE [Sec].[Usuarios] AS tgt
+MERGE [Sec].[MAE_Usuarios] AS tgt
 USING (
     SELECT v.[CodigoExterno], v.[Correo], v.[NombreCompleto], v.[Cargo], uo.[UnidadOrganicaId], v.[Subunidad], v.[EsValidador], v.[OcultoSelector]
     FROM (VALUES
         ('admin', N'admin.sscpi@vivienda.gob.pe', N'Administrador TI', N'Administrador del Sistema', 'UPP', N'Oficina de Tecnologías de Información', 'N', 'S')
     ) AS v([CodigoExterno],[Correo],[NombreCompleto],[Cargo],[UoCod],[Subunidad],[EsValidador],[OcultoSelector])
-    INNER JOIN [Sec].[UnidadesOrganicas] AS uo ON uo.[Codigo] = v.[UoCod]
+    INNER JOIN [Sec].[MAE_UnidadesOrganicas] AS uo ON uo.[Codigo] = v.[UoCod]
 ) AS src
 ON tgt.[Correo] = src.[Correo]
 WHEN NOT MATCHED THEN
     INSERT ([CodigoExterno],[Correo],[NombreCompleto],[Cargo],[UnidadOrganicaId],[Subunidad],[EsValidador],[OcultoSelector],[HashContrasena])
     VALUES (src.[CodigoExterno],src.[Correo],src.[NombreCompleto],src.[Cargo],src.[UnidadOrganicaId],src.[Subunidad],src.[EsValidador],src.[OcultoSelector],NULL);
 
-MERGE [Sec].[UsuarioRoles] AS tgt
+MERGE [Sec].[REL_UsuarioRoles] AS tgt
 USING (
     SELECT u.[UsuarioId], r.[RolId]
-    FROM [Sec].[Usuarios] AS u
-    INNER JOIN [Sec].[Roles] AS r ON r.[Codigo] = 'ADMINISTRADOR'
+    FROM [Sec].[MAE_Usuarios] AS u
+    INNER JOIN [Sec].[MAE_Roles] AS r ON r.[Codigo] = 'ADMINISTRADOR'
     WHERE u.[Correo] = N'admin.sscpi@vivienda.gob.pe'
 ) AS src
 ON tgt.[UsuarioId] = src.[UsuarioId] AND tgt.[RolId] = src.[RolId]
 WHEN NOT MATCHED THEN
     INSERT ([UsuarioId],[RolId]) VALUES (src.[UsuarioId],src.[RolId]);
 
-MERGE [Sec].[UsuarioUnidades] AS tgt
+MERGE [Sec].[REL_UsuarioUnidades] AS tgt
 USING (
     SELECT u.[UsuarioId], u.[UnidadOrganicaId], 'TODO' AS [Alcance], 'N' AS [PuedeValidar]
-    FROM [Sec].[Usuarios] AS u
+    FROM [Sec].[MAE_Usuarios] AS u
     WHERE u.[Correo] = N'admin.sscpi@vivienda.gob.pe'
 ) AS src
 ON tgt.[UsuarioId] = src.[UsuarioId] AND tgt.[UnidadOrganicaId] = src.[UnidadOrganicaId]
@@ -514,13 +514,13 @@ WHEN NOT MATCHED THEN
 
 -- 3. UMBRALES OECE, ANTICIPACIONES, PARAMETROS Y FUENTES ([Cfg].*, [Ext].*)
 
-MERGE [Cfg].[UmbralesRiesgo] AS tgt
+MERGE [Cfg].[GEN_UmbralesRiesgo] AS tgt
 USING (VALUES ('OECE_VIGENTE', 0.050, 0.180)) AS src([Codigo],[CorteBajaMax],[CorteAltaMin])
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[CorteBajaMax],[CorteAltaMin]) VALUES (src.[Codigo],src.[CorteBajaMax],src.[CorteAltaMin]);
 
-MERGE [Cfg].[AnticipacionesAlerta] AS tgt
+MERGE [Cfg].[GEN_AnticipacionesAlerta] AS tgt
 USING (
     SELECT uo.[UnidadOrganicaId], v.[DiasHito], v.[DiasAccion]
     FROM (VALUES
@@ -528,13 +528,13 @@ USING (
         ('PIASAR',         15,  5),
         ('AMAZONIA_RURAL', 30, 15)
     ) AS v([UoCod],[DiasHito],[DiasAccion])
-    INNER JOIN [Sec].[UnidadesOrganicas] AS uo ON uo.[Codigo] = v.[UoCod]
+    INNER JOIN [Sec].[MAE_UnidadesOrganicas] AS uo ON uo.[Codigo] = v.[UoCod]
 ) AS src
 ON tgt.[UnidadOrganicaId] = src.[UnidadOrganicaId] AND tgt.[ProyectoGestionId] IS NULL AND tgt.[Eliminado] = 'N'
 WHEN NOT MATCHED THEN
     INSERT ([UnidadOrganicaId],[DiasHito],[DiasAccion]) VALUES (src.[UnidadOrganicaId],src.[DiasHito],src.[DiasAccion]);
 
-MERGE [Cfg].[Parametros] AS tgt
+MERGE [Cfg].[GEN_Parametros] AS tgt
 USING (VALUES
     ('sistema.fecha_corte',                            CONVERT(NVARCHAR(10), CAST(SYSDATETIMEOFFSET() AS DATE), 23), 'DATE',    'GLOBAL', N'Fecha de corte efectiva del sistema (actualizada por ultimo lote exitoso)'),
     ('sistema.anio_fiscal_vigente',                    CAST(YEAR(SYSDATETIMEOFFSET()) AS NVARCHAR(10)),              'INTEGER', 'GLOBAL', N'Anio fiscal vigente para proyecciones al 31/12'),
@@ -573,7 +573,7 @@ WHEN NOT MATCHED THEN
     INSERT ([Clave],[Valor],[TipoValor],[Ambito],[Descripcion])
     VALUES (src.[Clave],src.[Valor],src.[TipoValor],src.[Ambito],src.[Descripcion]);
 
-MERGE [Ext].[Fuentes] AS tgt
+MERGE [Ext].[MAE_Fuentes] AS tgt
 USING (
     SELECT v.[Codigo], v.[Nombre], v.[EntidadEmisora], mf.[MecanismoFuenteId], v.[UrlReferencia], v.[PrioridadGeneral]
     FROM (VALUES
@@ -585,7 +585,7 @@ USING (
         ('SIAF_OGEI',    N'SIAF — Vistas SQL OGEI (UE 1443)',         N'OGEI / MVCS',            'API_REST',            'sql://ogei/vw_SIGEPIR_SIAF_Presupuesto',            6),
         ('SIGA_OGEI',    N'SIGA — Vistas SQL OGEI (UE 1443)',         N'OGEI / MVCS',            'API_REST',            'sql://ogei/vw_SIGEPIR_SIGA_ContratosProcesos',      7)
     ) AS v([Codigo],[Nombre],[EntidadEmisora],[MecCod],[UrlReferencia],[PrioridadGeneral])
-    INNER JOIN [Cfg].[MecanismosFuente] AS mf ON mf.[Codigo] = v.[MecCod]
+    INNER JOIN [Cfg].[MAE_MecanismosFuente] AS mf ON mf.[Codigo] = v.[MecCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN MATCHED AND ISNULL(tgt.[UrlReferencia], N'') <> ISNULL(src.[UrlReferencia], N'') THEN
@@ -595,8 +595,8 @@ WHEN NOT MATCHED THEN
     VALUES (src.[Codigo],src.[Nombre],src.[EntidadEmisora],src.[MecanismoFuenteId],src.[UrlReferencia],src.[PrioridadGeneral]);
 
 
--- 4. PLANTILLAS VIGENTES DE AYUDA MEMORIA ([Cfg].[PlantillasDocumento])
-MERGE [Cfg].[PlantillasDocumento] AS tgt
+-- 4. PLANTILLAS VIGENTES DE AYUDA MEMORIA ([Cfg].[GEN_PlantillasDocumento])
+MERGE [Cfg].[GEN_PlantillasDocumento] AS tgt
 USING (VALUES
     ('AME', N'Plantilla Ayuda Memoria Ejecutiva PNSR',   1, N'{"secciones":["resumen","avance","presupuesto","hitos","riesgos"]}', 'S'),
     ('AMR', N'Plantilla Ayuda Memoria de Riesgos PNSR',  1, N'{"secciones":["resumen","matriz","riesgos_criticos","plan_accion"]}', 'S')
@@ -607,21 +607,21 @@ WHEN NOT MATCHED THEN
     VALUES (src.[Codigo],src.[Nombre],src.[VersionDocumento],src.[EstructuraJson],src.[EsVigente]);
 
 -- 5. ROLES V12, PERMISOS ADMIN/CORTES, MENU ADMIN Y CALENDARIO DE CORTES
-MERGE [Sec].[Roles] AS tgt
+MERGE [Sec].[MAE_Roles] AS tgt
 USING (
     SELECT v.[Codigo], v.[CodigoFront], v.[Nombre], v.[Descripcion], v.[AlcanceDefecto], pc.[PoliticaContrasenaId]
     FROM (VALUES
         ('JEFE_UNIDAD', 'jefe', N'JEFE DE UNIDAD',   N'Supervisa alertas, atrasos, planes de accion y reportes de su unidad operativa', 'UNIDAD', 'ESTANDAR'),
         ('CONSULTA',    'con',  N'USUARIO CONSULTA', N'Acceso de solo lectura a los proyectos de su alcance sin descargas',               'TODO',   'ESTANDAR')
     ) AS v([Codigo],[CodigoFront],[Nombre],[Descripcion],[AlcanceDefecto],[PolCod])
-    INNER JOIN [Sec].[PoliticasContrasena] AS pc ON pc.[Codigo] = v.[PolCod]
+    INNER JOIN [Sec].[GEN_PoliticasContrasena] AS pc ON pc.[Codigo] = v.[PolCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[CodigoFront],[Nombre],[Descripcion],[AlcanceDefecto],[PoliticaContrasenaId])
     VALUES (src.[Codigo],src.[CodigoFront],src.[Nombre],src.[Descripcion],src.[AlcanceDefecto],src.[PoliticaContrasenaId]);
 
-MERGE [Sec].[Permisos] AS tgt
+MERGE [Sec].[MAE_Permisos] AS tgt
 USING (VALUES
     ('admin.usuarios.ver',           N'ADMIN',       N'Ver bandeja de usuarios y perfiles'),
     ('admin.usuarios.gestionar',     N'ADMIN',       N'Crear, editar, delegar unidades y desactivar usuarios'),
@@ -634,7 +634,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Modulo],[Descripcion]) VALUES (src.[Codigo],src.[Modulo],src.[Descripcion]);
 
-MERGE [Sec].[RolPermisos] AS tgt
+MERGE [Sec].[REL_RolPermisos] AS tgt
 USING (
     SELECT r.[RolId], p.[PermisoId]
     FROM (VALUES
@@ -651,27 +651,27 @@ USING (
         ('COORDINADOR_VALIDADOR', 'proyeccion.mensual.registrar'),
         ('COORDINADOR_VALIDADOR', 'cartas_fianza.editar')
     ) AS v([RCod],[PCod])
-    INNER JOIN [Sec].[Roles] AS r ON r.[Codigo] = v.[RCod]
-    INNER JOIN [Sec].[Permisos] AS p ON p.[Codigo] = v.[PCod]
+    INNER JOIN [Sec].[MAE_Roles] AS r ON r.[Codigo] = v.[RCod]
+    INNER JOIN [Sec].[MAE_Permisos] AS p ON p.[Codigo] = v.[PCod]
 ) AS src
 ON tgt.[RolId] = src.[RolId] AND tgt.[PermisoId] = src.[PermisoId]
 WHEN NOT MATCHED THEN
     INSERT ([RolId],[PermisoId]) VALUES (src.[RolId],src.[PermisoId]);
 
-MERGE [Sec].[Menus] AS tgt
+MERGE [Sec].[MAE_Menus] AS tgt
 USING (
     SELECT v.[Codigo], v.[Seccion], v.[Etiqueta], v.[Ruta], v.[Icono], p.[PermisoId], v.[OrdenVisual]
     FROM (VALUES
         ('menu_admin', N'ADMINISTRACIÓN', N'Administración', '/seguimiento/admin', 'people', 'admin.usuarios.ver', 100)
     ) AS v([Codigo],[Seccion],[Etiqueta],[Ruta],[Icono],[PermCod],[OrdenVisual])
-    INNER JOIN [Sec].[Permisos] AS p ON p.[Codigo] = v.[PermCod]
+    INNER JOIN [Sec].[MAE_Permisos] AS p ON p.[Codigo] = v.[PermCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Seccion],[Etiqueta],[Ruta],[Icono],[PermisoId],[OrdenVisual],[VisibleDefecto])
     VALUES (src.[Codigo],src.[Seccion],src.[Etiqueta],src.[Ruta],src.[Icono],src.[PermisoId],src.[OrdenVisual],'S');
 
-MERGE [Cfg].[Parametros] AS tgt
+MERGE [Cfg].[GEN_Parametros] AS tgt
 USING (VALUES
     ('proyeccion.umbral_obra_atrasada_pct', N'80.0', 'DECIMAL', 'MODULO', N'Porcentaje minimo de avance real respecto al programado (D.S. 009-2025-EF art. 207.1)')
 ) AS src([Clave],[Valor],[TipoValor],[Ambito],[Descripcion])
@@ -680,9 +680,9 @@ WHEN NOT MATCHED THEN
     INSERT ([Clave],[Valor],[TipoValor],[Ambito],[Descripcion])
     VALUES (src.[Clave],src.[Valor],src.[TipoValor],src.[Ambito],src.[Descripcion]);
 
-IF OBJECT_ID(N'[Cfg].[CalendarioCortes]', N'U') IS NOT NULL
+IF OBJECT_ID(N'[Cfg].[GEN_CalendarioCortes]', N'U') IS NOT NULL
 BEGIN
-    MERGE [Cfg].[CalendarioCortes] AS tgt
+    MERGE [Cfg].[GEN_CalendarioCortes] AS tgt
     USING (VALUES ('CALENDARIO_VIGENTE', 3, '08:00', 4, '18:00', 2, '18:00', N'["2026-12-08","2026-12-09","2026-12-25","2027-01-01"]'))
         AS src([Codigo],[DiaAperturaSemanal],[HoraAperturaSemanal],[DiaCierreSemanal],[HoraCierreSemanal],[DiasAntesCierreMes],[HoraCierreMensual],[FeriadosJson])
     ON tgt.[Codigo] = src.[Codigo]
@@ -692,7 +692,7 @@ BEGIN
 END;
 
 -- 6. RBAC, MENUS Y PARAMETROS SIGEPIR v25 (CONSOLIDADOS PARA MIGRACION DESDE CERO)
-MERGE [Sec].[Permisos] AS tgt
+MERGE [Sec].[MAE_Permisos] AS tgt
 USING (VALUES
     ('seguimiento.validar',   N'SEGUIMIENTO', N'Validar u observar el registro semanal de avance'),
     ('equipo.ver',            N'EQUIPO',      N'Ver bandeja de equipo y asignaciones de proyectos'),
@@ -705,7 +705,7 @@ ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Modulo],[Descripcion]) VALUES (src.[Codigo],src.[Modulo],src.[Descripcion]);
 
-MERGE [Sec].[RolPermisos] AS tgt
+MERGE [Sec].[REL_RolPermisos] AS tgt
 USING (
     SELECT r.[RolId], p.[PermisoId]
     FROM (VALUES
@@ -761,14 +761,14 @@ USING (
         ('CONSULTA',              'reportes.ver'),
         ('CONSULTA',              'destrabe.ver')
     ) AS v([RCod],[PCod])
-    INNER JOIN [Sec].[Roles] AS r ON r.[Codigo] = v.[RCod]
-    INNER JOIN [Sec].[Permisos] AS p ON p.[Codigo] = v.[PCod]
+    INNER JOIN [Sec].[MAE_Roles] AS r ON r.[Codigo] = v.[RCod]
+    INNER JOIN [Sec].[MAE_Permisos] AS p ON p.[Codigo] = v.[PCod]
 ) AS src
 ON tgt.[RolId] = src.[RolId] AND tgt.[PermisoId] = src.[PermisoId]
 WHEN NOT MATCHED THEN
     INSERT ([RolId],[PermisoId]) VALUES (src.[RolId],src.[PermisoId]);
 
-MERGE [Sec].[Menus] AS tgt
+MERGE [Sec].[MAE_Menus] AS tgt
 USING (
     SELECT v.[Codigo], v.[Seccion], v.[Etiqueta], v.[Ruta], v.[Icono], v.[TipoBadge], p.[PermisoId], v.[OrdenVisual]
     FROM (VALUES
@@ -776,21 +776,55 @@ USING (
         ('MNU_EQUIPO',   N'GESTIÓN',     N'Equipo',            '/seguimiento/equipo',   'people',       'equipo',  'equipo.ver',          45),
         ('MNU_DESTRABE', N'GESTIÓN',     N'Obras paralizadas', '/seguimiento/destrabe', 'pause-circle', NULL,      'destrabe.ver',        55)
     ) AS v([Codigo],[Seccion],[Etiqueta],[Ruta],[Icono],[TipoBadge],[PermCod],[OrdenVisual])
-    INNER JOIN [Sec].[Permisos] AS p ON p.[Codigo] = v.[PermCod]
+    INNER JOIN [Sec].[MAE_Permisos] AS p ON p.[Codigo] = v.[PermCod]
 ) AS src
 ON tgt.[Codigo] = src.[Codigo]
 WHEN NOT MATCHED THEN
     INSERT ([Codigo],[Seccion],[Etiqueta],[Ruta],[Icono],[TipoBadge],[PermisoId],[OrdenVisual],[VisibleDefecto])
     VALUES (src.[Codigo],src.[Seccion],src.[Etiqueta],src.[Ruta],src.[Icono],src.[TipoBadge],src.[PermisoId],src.[OrdenVisual],'S');
 
-MERGE [Cfg].[Parametros] AS tgt
+MERGE [Cfg].[GEN_Parametros] AS tgt
 USING (VALUES
-    ('seguimiento.desfase_fis_fin_pct', N'15.0', 'DECIMAL', 'MODULO', N'Umbral porcentual de desfase entre avance fisico y financiero (pp)')
+    ('seguimiento.desfase_fis_fin_pct',  N'15.0', 'DECIMAL', 'MODULO', N'Umbral porcentual de desfase entre avance fisico y financiero (pp)'),
+    ('presupuesto.meta_reprogramada',    N'0',    'DECIMAL', 'GLOBAL', N'Meta reprogramada de ejecucion presupuestal anual definida por la UPP (S/).'),
+    ('fuentes.umbral_ambar_dias',        N'7',    'INTEGER', 'GLOBAL', N'Dias de antiguedad para pintar en ambar las fuentes semanales/diarias (SSP, SIAF, SSI, Matriz VMCS).'),
+    ('fuentes.umbral_rojo_dias',         N'15',   'INTEGER', 'GLOBAL', N'Dias de antiguedad para pintar en rojo las fuentes semanales/diarias.'),
+    ('fuentes.oece_umbral_ambar_dias',   N'35',   'INTEGER', 'GLOBAL', N'Dias de antiguedad para pintar en ambar el paquete mensual OECE / SEACE.'),
+    ('fuentes.oece_umbral_rojo_dias',    N'50',   'INTEGER', 'GLOBAL', N'Dias de antiguedad para pintar en rojo el paquete mensual OECE / SEACE.'),
+    ('calendario.feriados_peru_json',    N'["2026-01-01","2026-04-02","2026-04-03","2026-05-01","2026-06-07","2026-06-29","2026-07-23","2026-07-28","2026-07-29","2026-08-06","2026-08-30","2026-10-08","2026-11-01","2026-12-08","2026-12-09","2026-12-25"]', 'JSON', 'GLOBAL', N'Feriados nacionales oficiales del Peru; si un viernes de cierre es feriado, el corte cierra el dia habil anterior.')
 ) AS src([Clave],[Valor],[TipoValor],[Ambito],[Descripcion])
 ON tgt.[Clave] = src.[Clave]
 WHEN NOT MATCHED THEN
     INSERT ([Clave],[Valor],[TipoValor],[Ambito],[Descripcion])
     VALUES (src.[Clave],src.[Valor],src.[TipoValor],src.[Ambito],src.[Descripcion]);
+
+-- Catálogo completo de alertas V1 (v27.2: A10, A18, A19, A20, A21)
+MERGE [Cfg].[MAE_TiposAlerta] AS tgt
+USING (VALUES
+    ('A10', N'Obra atrasada',             N'Avance fisico real por debajo del umbral programado (atrPct, por defecto 80 %) o subestado Atrasada en SSP.', N'Alta'),
+    ('A18', N'Carta fianza por vencer',   N'Carta fianza proxima a vencer dentro de los siguientes 30 dias calendario.',                                N'Alta'),
+    ('A19', N'Carta fianza vencida',      N'Carta fianza con fecha de vencimiento anterior a la fecha de corte.',                                       N'Crítica'),
+    ('A20', N'Desfase fisico-financiero', N'Brecha entre avance fisico y avance financiero superior al umbral dfPct (por defecto 15 puntos).',          N'Alta'),
+    ('A21', N'En peligro de paralizarse', N'Obra marcada en peligro de paralizacion o paralizada sin actualizacion reciente en Destrabe / Matriz VMCS.',N'Crítica')
+) AS src([Codigo],[Titulo],[Descripcion],[SeveridadDefecto])
+ON tgt.[Codigo] = src.[Codigo]
+WHEN MATCHED AND src.[Codigo] = 'A18' AND tgt.[Titulo] LIKE N'%contraste%' THEN
+    UPDATE SET [Titulo] = src.[Titulo], [Descripcion] = src.[Descripcion]
+WHEN NOT MATCHED THEN
+    INSERT ([Codigo],[Titulo],[Descripcion],[SeveridadDefecto],[ImplementadaFront])
+    VALUES (src.[Codigo],src.[Titulo],src.[Descripcion],src.[SeveridadDefecto],'S');
+
+MERGE [Cfg].[GEN_ReglasAlerta] AS tgt
+USING (
+    SELECT ta.[TipoAlertaId], ta.[SeveridadDefecto] AS [Severidad],
+           ta.[Titulo] AS [PlantillaTexto], LEFT(ta.[Descripcion], 250) AS [PlantillaSituacion]
+    FROM [Cfg].[MAE_TiposAlerta] AS ta
+    WHERE ta.[Codigo] IN ('A10', 'A18', 'A19', 'A20', 'A21')
+) AS src
+ON tgt.[TipoAlertaId] = src.[TipoAlertaId]
+WHEN NOT MATCHED THEN
+    INSERT ([TipoAlertaId],[Severidad],[Habilitada],[ParametrosJson],[PlantillaTexto],[PlantillaSituacion])
+    VALUES (src.[TipoAlertaId],src.[Severidad],'S',N'{}',src.[PlantillaTexto],src.[PlantillaSituacion]);
 
 COMMIT TRANSACTION;
 END TRY

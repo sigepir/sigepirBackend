@@ -55,14 +55,14 @@ BEGIN
     DENY DELETE ON SCHEMA::[Ext] TO [u_sigepir];
     DENY UPDATE, DELETE ON SCHEMA::[Aud] TO [u_sigepir];
 
-    IF OBJECT_ID(N'[Cfg].[ParametroHistoriales]', N'U') IS NOT NULL     DENY UPDATE ON OBJECT::[Cfg].[ParametroHistoriales] TO [u_sigepir];
-    IF OBJECT_ID(N'[App].[HitoReprogramaciones]', N'U') IS NOT NULL     DENY UPDATE ON OBJECT::[App].[HitoReprogramaciones] TO [u_sigepir];
-    IF OBJECT_ID(N'[App].[PriorizacionHistoriales]', N'U') IS NOT NULL  DENY UPDATE ON OBJECT::[App].[PriorizacionHistoriales] TO [u_sigepir];
-    IF OBJECT_ID(N'[App].[RiesgoHistoriales]', N'U') IS NOT NULL        DENY UPDATE ON OBJECT::[App].[RiesgoHistoriales] TO [u_sigepir];
-    IF OBJECT_ID(N'[App].[CompromisoHistoriales]', N'U') IS NOT NULL    DENY UPDATE ON OBJECT::[App].[CompromisoHistoriales] TO [u_sigepir];
-    IF OBJECT_ID(N'[App].[GeneracionesAyudaMemoria]', N'U') IS NOT NULL DENY UPDATE ON OBJECT::[App].[GeneracionesAyudaMemoria] TO [u_sigepir];
-    IF OBJECT_ID(N'[App].[Exportaciones]', N'U') IS NOT NULL            DENY UPDATE ON OBJECT::[App].[Exportaciones] TO [u_sigepir];
-    IF OBJECT_ID(N'[App].[CortesCerrados]', N'U') IS NOT NULL           DENY UPDATE ON OBJECT::[App].[CortesCerrados] TO [u_sigepir];
+    IF OBJECT_ID(N'[Cfg].[HST_Parametros]', N'U') IS NOT NULL     DENY UPDATE ON OBJECT::[Cfg].[HST_Parametros] TO [u_sigepir];
+    IF OBJECT_ID(N'[App].[HST_Hitos]', N'U') IS NOT NULL     DENY UPDATE ON OBJECT::[App].[HST_Hitos] TO [u_sigepir];
+    IF OBJECT_ID(N'[App].[HST_Priorizaciones]', N'U') IS NOT NULL  DENY UPDATE ON OBJECT::[App].[HST_Priorizaciones] TO [u_sigepir];
+    IF OBJECT_ID(N'[App].[HST_Riesgos]', N'U') IS NOT NULL        DENY UPDATE ON OBJECT::[App].[HST_Riesgos] TO [u_sigepir];
+    IF OBJECT_ID(N'[App].[HST_Compromisos]', N'U') IS NOT NULL    DENY UPDATE ON OBJECT::[App].[HST_Compromisos] TO [u_sigepir];
+    IF OBJECT_ID(N'[App].[TRS_GeneracionesAyudaMemoria]', N'U') IS NOT NULL DENY UPDATE ON OBJECT::[App].[TRS_GeneracionesAyudaMemoria] TO [u_sigepir];
+    IF OBJECT_ID(N'[App].[TRS_Exportaciones]', N'U') IS NOT NULL            DENY UPDATE ON OBJECT::[App].[TRS_Exportaciones] TO [u_sigepir];
+    IF OBJECT_ID(N'[App].[TRS_CortesCerrados]', N'U') IS NOT NULL           DENY UPDATE ON OBJECT::[App].[TRS_CortesCerrados] TO [u_sigepir];
 
     PRINT N'Permisos MVCS asignados correctamente a [u_sigepir] en [BD_SIGEPIR].';
 END;
