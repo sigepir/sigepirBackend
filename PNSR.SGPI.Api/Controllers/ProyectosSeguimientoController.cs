@@ -47,6 +47,26 @@ public sealed class ProyectosSeguimientoController(
         CancellationToken ct = default)
         => Ok(await proyectoService.GetLecturaIaAsync(cui, refresh, ct));
 
+    [HttpPost("proyectos/{cui}/hitos")]
+    [Authorize(Policy = PermissionCodes.SeguimientoRegistrar)]
+    public async Task<ActionResult<HitoDto>> CrearHito(
+        [FromRoute] string cui,
+        [FromBody] CrearHitoRequest request,
+        CancellationToken ct)
+        => Ok(await proyectoService.CrearHitoAsync(cui, request, ct));
+
+    [HttpPatch("proyectos/{cui}/hitos/{hitoId:long}/validar")]
+    [Authorize(Policy = PermissionCodes.SeguimientoValidar)]
+    public async Task<ActionResult<HitoDto?>> ValidarHito(
+        [FromRoute] string cui,
+        [FromRoute] long hitoId,
+        [FromBody] ValidarHitoRequest request,
+        CancellationToken ct)
+    {
+        var res = await proyectoService.ValidarHitoAsync(cui, hitoId, request, ct);
+        return res is null ? NoContent() : Ok(res);
+    }
+
     [HttpPost("proyectos/{cui}/hitos/{hitoId:long}/reprogramar")]
     [Authorize(Policy = PermissionCodes.SeguimientoRegistrar)]
     public async Task<ActionResult<HitoDto>> ReprogramarHito(

@@ -32,11 +32,12 @@ public sealed class PnsrMonitoreoController(
     /// - **Sin paginación:** cuando no se envía `idProyecto`, retorna **la cartera completa de todo el país** en un solo arreglo `data[]` para pintarlos directamente en el mapa del Perú.
     /// - Conserva intacto el envelope `{ success, message, data, errors }` y **todos los campos originales del SSP** (`idProyecto`, `codigoUnificado`, `nomProyecto`, `depa`, `prov`, `dist`, `dCoordenada1`, `dCoordenada2`, etc.).
     /// - Añade campos/nodos adicionales en cada objeto de `data[]` cruzados por `codigoUnificado` (CUI):
-    ///   1. `ubigeoDistrito` (`"200304"`) y `ubigeoProyecto` (`{ departamento, provincia, distrito, ccpp, ccppLista, fuente }`): UBIGEO oficial INEI normalizado a 2/4/6/10 dígitos (sin espacios) manteniendo intacto el campo original `ubigeo` de SSP.
-    ///   2. `riesgo`: semáforo 5x5 (`nivelRiesgo`, `severidadSemaforo`, `colorHex`, `puntajeMaximo`, contadores por nivel, `alertasCriticas` e `items[]`).
-    ///   3. `priorizado`: proyectos priorizados (`esPriorizado`, `meta`, `fechaMeta`, `sustento`, `fechaDesde`). Independiente de compromisos/contingencia.
-    ///   4. `compromisos`: compromisos de la bandeja con su tipo (`esCompromiso`, `esContingencia`, `tipo`: `Compromiso` | `Contingencia`, `total`, `totalCompromiso`, `totalContingencia`, `pendientes`, `enCurso`, `cumplidos`, `vencidos` e `items[]`).
-    ///   5. `obrasParalizadas`: estado real de obras paralizadas y fichas de destrabe (`enDesarrollo: false`, `estadoModulo: "ACTIVO"`, `esParalizada`, `tieneFichaDestrabe`, `estadoObra`, `subEstado`, `motivo`, `hitoActual`, `fechaParalizacion`, `fechaEstimadaDestrabe`, `responsable`, `presupuestoNecesario2027`, `apm2027`, `fechaActualizacion` y `detalle` cuando `incluirDetalle=true`).
+    ///   1. `estadoProyecto` (estado actual del proyecto), `unidadPnsr` / `unidadPnsrNombre` (unidad del PNSR a cargo) y `montoInversion` (costo de inversión en soles).
+    ///   2. `ubigeoDistrito` (`"200304"`) y `ubigeoProyecto` (`{ departamento, provincia, distrito, ccpp, ccppLista, fuente }`): UBIGEO oficial INEI normalizado a 2/4/6/10 dígitos (sin espacios) manteniendo intacto el campo original `ubigeo` de SSP.
+    ///   3. `riesgo`: semáforo 5x5 (`nivelRiesgo`, `severidadSemaforo`, `colorHex`, `puntajeMaximo`, contadores por nivel, `alertasCriticas` e `items[]`).
+    ///   4. `priorizado`: proyectos priorizados (`esPriorizado`, `meta`, `fechaMeta`, `sustento`, `fechaDesde`). Independiente de compromisos/contingencia.
+    ///   5. `compromisos`: compromisos de la bandeja con su tipo (`esCompromiso`, `esContingencia`, `tipo`: `Compromiso` | `Contingencia`, `total`, `totalCompromiso`, `totalContingencia`, `pendientes`, `enCurso`, `cumplidos`, `vencidos` e `items[]`).
+    ///   6. `obrasParalizadas`: estado real de obras paralizadas y fichas de destrabe (`enDesarrollo: false`, `estadoModulo: "ACTIVO"`, `esParalizada`, `tieneFichaDestrabe`, `estadoObra`, `subEstado`, `motivo`, `hitoActual`, `fechaParalizacion`, `fechaEstimadaDestrabe`, `responsable`, `presupuestoNecesario2027`, `apm2027`, `fechaActualizacion` y `detalle` cuando `incluirDetalle=true`).
     ///
     /// ### Rendimiento y frescura de datos
     /// - **Caché L1 pre-serializada (`byte[]` UTF-8) + `ETag`/`304 Not Modified`:** responde desde RAM en **&lt; 20 ms** comprimido con Brotli/Gzip. Si el cliente envía `If-None-Match` y no hubo cambios, responde `304 Not Modified` (0 bytes).
