@@ -15,7 +15,7 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'u_sigepir')
 BEGIN
     CREATE LOGIN [u_sigepir]
-        WITH PASSWORD = N'TuPasswordFuerte123!',
+        WITH PASSWORD = N'PasswordSegura123!',
              DEFAULT_DATABASE = [BD_SIGEPIR],
              CHECK_EXPIRATION = OFF,
              CHECK_POLICY = ON;
