@@ -107,8 +107,45 @@ public sealed class MefPublicDataClient(
             try
             {
                 decimal pimAnio = 0m;
+                decimal? costoActualizadoSsi = null;
+                decimal? devAcumSsi = null;
+                string estadoSsi = "ACTIVO";
+
+                // 0. Detalle oficial SSI-MEF (COSTO_ACTUALIZADO, DEV_ACUMULADO, ESTADO)
+                using (var formDet = new FormUrlEncodedContent([
+                    new KeyValuePair<string, string>("id", cui),
+                    new KeyValuePair<string, string>("tipo", "SSI")
+                ]))
+                using (var respDet = await client.PostAsync("Dashboard/traeDetInvSSI", formDet, ct))
+                {
+                    if (respDet.IsSuccessStatusCode)
+                    {
+                        var rawDet = await respDet.Content.ReadAsStringAsync(ct);
+                        if (!string.IsNullOrWhiteSpace(rawDet) && rawDet.Length > 2)
+                        {
+                            using var docDet = JsonDocument.Parse(rawDet);
+                            JsonElement? detRow = docDet.RootElement.ValueKind switch
+                            {
+                                JsonValueKind.Array when docDet.RootElement.GetArrayLength() > 0 => docDet.RootElement[0],
+                                JsonValueKind.Object => docDet.RootElement,
+                                _ => null
+                            };
+                            if (detRow.HasValue)
+                            {
+                                var dr = detRow.Value;
+                                var costo = ReadDecimal(dr, "COSTO_ACTUALIZADO");
+                                if (costo > 0m) costoActualizadoSsi = costo;
+                                var devAcum = ReadDecimal(dr, "DEV_ACUMULADO");
+                                if (devAcum > 0m) devAcumSsi = devAcum;
+                                var est = ReadString(dr, "ESTADO");
+                                if (!string.IsNullOrWhiteSpace(est)) estadoSsi = est;
+                            }
+                        }
+                    }
+                }
 
                 // 1. Acumulado anual SIAF (tipo=DEV2)
+                var addedAnnual = false;
                 using (var form = new FormUrlEncodedContent([
                     new KeyValuePair<string, string>("id", cui),
                     new KeyValuePair<string, string>("tipo", "DEV2")
@@ -145,11 +182,22 @@ public sealed class MefPublicDataClient(
                                     var gir = ReadDecimal(r, "MTO_GIRADO");
                                     pimAnio = pim;
 
-                                    bag.Add(new MefPresupuestoPayload(cui, anio, 0, pia, pim, cert, comp, dev, gir, "ACTIVO", today));
+                                    bag.Add(new MefPresupuestoPayload(
+                                        cui, anio, 0, pia, pim, cert, comp, dev, gir,
+                                        estadoSsi, today, costoActualizadoSsi, devAcumSsi));
+                                    addedAnnual = true;
                                 }
                             }
                         }
                     }
+                }
+
+                // Si el CUI no tuvo PIM/Devengado en el año vigente (ej. obra paralizada), igual propagar Costo Actualizado SSI-MEF
+                if (!addedAnnual && costoActualizadoSsi.HasValue)
+                {
+                    bag.Add(new MefPresupuestoPayload(
+                        cui, anio, 0, 0m, 0m, 0m, 0m, 0m, 0m,
+                        estadoSsi, today, costoActualizadoSsi, devAcumSsi));
                 }
 
                 // 2. Serie mensual (tipo=MES)

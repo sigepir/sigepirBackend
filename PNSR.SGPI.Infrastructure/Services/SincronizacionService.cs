@@ -307,8 +307,11 @@ public sealed class SincronizacionService(
                             existingCache.UbigeoId = ubigeoId ?? existingCache.UbigeoId;
                             existingCache.Beneficiarios = item.Beneficiarios ?? existingCache.Beneficiarios;
                             existingCache.Conexiones = item.Conexiones ?? existingCache.Conexiones;
-                            existingCache.CostoInversion = item.CostoInversion;
-                            existingCache.DeficitEstimado = item.DeficitEstimado;
+                            var preservedSsiCost = TryReadSsiMefCostoActualizado(existingCache.ContratoJson);
+                            existingCache.CostoInversion = preservedSsiCost is > 0m ? preservedSsiCost.Value : item.CostoInversion;
+                            existingCache.DeficitEstimado = preservedSsiCost is > 0m
+                                ? Math.Max(0m, preservedSsiCost.Value - (TryReadDevengadoAcumulado(item.ContratoJson) ?? TryReadDevengadoAcumulado(existingCache.ContratoJson) ?? 0m))
+                                : item.DeficitEstimado;
                             existingCache.AvanceFisicoReal = item.AvanceFisicoReal;
                             existingCache.AvanceFisicoProg = item.AvanceFisicoProg;
                             if (item.RitmoSemanal.HasValue)
@@ -507,6 +510,44 @@ public sealed class SincronizacionService(
                             existing.LoteCargaId = lote.LoteCargaId; existing.HashRegistro = hash;
                         }
                         lote.RegistrosAplicados++;
+                    }
+
+                    // Criterio oficial UPP: actualizar CostoInversion canónico desde SSI-MEF (COSTO_ACTUALIZADO)
+                    // para toda la cartera, conservando trazabilidad de fuente en ContratoJson.ssiMef.
+                    if (cod == "SSI_MEF")
+                    {
+                        var ssiCostByCui = records
+                            .Where(r => r.Mes == 0 && r.CostoActualizadoSsi is > 0m)
+                            .GroupBy(r => r.Cui, StringComparer.OrdinalIgnoreCase)
+                            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                        if (ssiCostByCui.Count > 0)
+                        {
+                            var ssiCuis = ssiCostByCui.Keys.ToList();
+                            var sspCachesToUpdate = await db.CacheSspProyectos
+                                .Where(c => ssiCuis.Contains(c.Cui))
+                                .ToListAsync(ct);
+
+                            foreach (var sc in sspCachesToUpdate)
+                            {
+                                if (!ssiCostByCui.TryGetValue(sc.Cui, out var ssiRec) || ssiRec.CostoActualizadoSsi is not > 0m)
+                                    continue;
+
+                                var costoSsi = ssiRec.CostoActualizadoSsi.Value;
+                                var devAcum = ssiRec.DevengadoAcumuladoSsi
+                                    ?? TryReadDevengadoAcumulado(sc.ContratoJson)
+                                    ?? 0m;
+
+                                sc.CostoInversion = costoSsi;
+                                sc.DeficitEstimado = Math.Max(0m, costoSsi - devAcum);
+                                sc.ContratoJson = MergeSsiMefIntoContratoJson(
+                                    sc.ContratoJson,
+                                    costoSsi,
+                                    ssiRec.DevengadoAcumuladoSsi,
+                                    ssiRec.EstadoSsi,
+                                    ssiRec.FechaCorte);
+                            }
+                        }
                     }
 
                     // Poblar también la serie mensual financiera en [Ext].[CacheCurvaSOficiales]
@@ -871,7 +912,8 @@ public sealed class SincronizacionService(
 
         if (string.IsNullOrWhiteSpace(existingJson)
             || (!existingJson.Contains("\"seaceOece\"", StringComparison.Ordinal)
-                && !existingJson.Contains("\"sigaOgei\"", StringComparison.Ordinal)))
+                && !existingJson.Contains("\"sigaOgei\"", StringComparison.Ordinal)
+                && !existingJson.Contains("\"ssiMef\"", StringComparison.Ordinal)))
         {
             return incomingSspJson;
         }
@@ -881,7 +923,7 @@ public sealed class SincronizacionService(
             if (JsonNode.Parse(existingJson) is JsonObject existingObj
                 && JsonNode.Parse(incomingSspJson) is JsonObject incomingObj)
             {
-                foreach (var key in new[] { "seaceOece", "sigaOgei" })
+                foreach (var key in new[] { "seaceOece", "sigaOgei", "ssiMef" })
                 {
                     if (existingObj.TryGetPropertyValue(key, out var extNode) && extNode is not null)
                         incomingObj[key] = extNode.DeepClone();
@@ -895,5 +937,77 @@ public sealed class SincronizacionService(
         }
 
         return incomingSspJson;
+    }
+
+    internal static string MergeSsiMefIntoContratoJson(
+        string? existingJson,
+        decimal costoActualizado,
+        decimal? devengadoAcumulado,
+        string? estadoSsi,
+        DateOnly fechaCorte)
+    {
+        JsonObject root;
+        try
+        {
+            root = !string.IsNullOrWhiteSpace(existingJson) && JsonNode.Parse(existingJson) is JsonObject parsed
+                ? parsed
+                : new JsonObject();
+        }
+        catch
+        {
+            root = new JsonObject();
+        }
+
+        root["ssiMef"] = new JsonObject
+        {
+            ["fuente"] = "SSI-MEF",
+            ["costoActualizado"] = costoActualizado,
+            ["devengadoAcumulado"] = devengadoAcumulado,
+            ["estadoSsi"] = string.IsNullOrWhiteSpace(estadoSsi) ? "ACTIVO" : estadoSsi.Trim(),
+            ["fechaCorte"] = fechaCorte.ToString("yyyy-MM-dd")
+        };
+
+        return root.ToJsonString();
+    }
+
+    internal static decimal? TryReadSsiMefCostoActualizado(string? contratoJson)
+    {
+        if (string.IsNullOrWhiteSpace(contratoJson) || !contratoJson.Contains("\"ssiMef\"", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(contratoJson);
+            if (doc.RootElement.TryGetProperty("ssiMef", out var ssi)
+                && ssi.TryGetProperty("costoActualizado", out var val)
+                && val.ValueKind == JsonValueKind.Number
+                && val.TryGetDecimal(out var dec)
+                && dec > 0m)
+            {
+                return dec;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static decimal? TryReadDevengadoAcumulado(string? contratoJson)
+    {
+        if (string.IsNullOrWhiteSpace(contratoJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(contratoJson);
+            if (doc.RootElement.TryGetProperty("ssiMef", out var ssi)
+                && ssi.TryGetProperty("devengadoAcumulado", out var ssiDev)
+                && ssiDev.ValueKind == JsonValueKind.Number
+                && ssiDev.TryGetDecimal(out var d1) && d1 > 0m)
+                return d1;
+            if (doc.RootElement.TryGetProperty("ssp", out var ssp)
+                && ssp.TryGetProperty("devengadoAcumulado", out var sspDev)
+                && sspDev.ValueKind == JsonValueKind.Number
+                && sspDev.TryGetDecimal(out var d2) && d2 > 0m)
+                return d2;
+        }
+        catch { }
+        return null;
     }
 }

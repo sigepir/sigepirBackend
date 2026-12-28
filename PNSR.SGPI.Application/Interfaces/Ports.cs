@@ -114,7 +114,9 @@ public sealed record MefPresupuestoPayload(
     decimal Devengado,
     decimal Girado,
     string? EstadoSsi,
-    DateOnly FechaCorte);
+    DateOnly FechaCorte,
+    decimal? CostoActualizadoSsi = null,
+    decimal? DevengadoAcumuladoSsi = null);
 
 /// <summary>
 /// Puerto de Datos Abiertos INVIERTE.PE (Formato 12-B / Estado Situacional) — Decisión D2/D3.
