@@ -59,8 +59,9 @@ public sealed partial class OgeiSqlViewsClient(
         await using var conn = new SqlConnection(cfg.ConnectionString);
         await conn.OpenAsync(ct);
 
-        // 1. Vista anual (Mes = 0)
+        // 1. Vista anual (Mes = 0) — READ UNCOMMITTED para no tomar ni esperar bloqueos en BD productiva OGEI
         var annualSql = $"""
+            SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
             SELECT Cui, AnioEje, Pia, Pim, Certificado, CompromisoAnual, Devengado, Girado, FechaCorte
             FROM {annualView}
             WHERE AnioEje = @Anio
@@ -91,6 +92,7 @@ public sealed partial class OgeiSqlViewsClient(
 
         // 2. Vista mensual (Mes = 1..12)
         var monthlySql = $"""
+            SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
             SELECT Cui, AnioEje, MesEje, DevengadoMes, GiradoMes
             FROM {monthlyView}
             WHERE AnioEje = @Anio
@@ -151,7 +153,9 @@ public sealed partial class OgeiSqlViewsClient(
         await using var conn = new SqlConnection(sigaConnStr);
         await conn.OpenAsync(ct);
 
+        // READ UNCOMMITTED evita esperar bloqueos de escritura de usuarios activos del SIGA (SRV_SIGAMEF)
         var sql = $"""
+            SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
             SELECT *
             FROM {sigaView}
             WHERE AnioEje >= @AnioMin
