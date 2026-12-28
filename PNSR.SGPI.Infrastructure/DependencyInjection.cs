@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using FluentValidation;
@@ -286,7 +288,8 @@ public static class DependencyInjection
             client.BaseAddress = new Uri(normalizedBaseUrl);
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = timeout;
-        });
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => CreateSspSocketsHttpHandler(sspOptions));
 
         // Singleton: comparte la caché del JWT y el SemaphoreSlim entre todos los requests concurrentes
         services.AddSingleton<ISspTokenProvider, SspTokenProvider>();
@@ -298,14 +301,113 @@ public static class DependencyInjection
             client.DefaultRequestHeaders.Add("Accept", "application/json");
             client.Timeout = timeout;
         })
-        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-        {
-            AutomaticDecompression = System.Net.DecompressionMethods.All,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-        });
+        .ConfigurePrimaryHttpMessageHandler(() => CreateSspSocketsHttpHandler(sspOptions));
 
         services.AddScoped<ISspSincronizacionService, SspSincronizacionService>();
 
         return services;
+    }
+
+    internal static SocketsHttpHandler CreateSspSocketsHttpHandler(SspOptions sspOptions)
+    {
+        var fallbackIps = (sspOptions.FallbackIps ?? [])
+            .Select(raw => IPAddress.TryParse(raw?.Trim(), out var ip) ? ip : null)
+            .Where(ip => ip is not null)
+            .Cast<IPAddress>()
+            .Distinct()
+            .ToArray();
+
+        var sspHost = Uri.TryCreate(sspOptions.BaseUrl, UriKind.Absolute, out var baseUri)
+            ? baseUri.Host
+            : string.Empty;
+
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            ConnectTimeout = TimeSpan.FromSeconds(15)
+        };
+
+        if (fallbackIps.Length == 0 || string.IsNullOrWhiteSpace(sspHost))
+            return handler;
+
+        handler.ConnectCallback = async (context, ct) =>
+        {
+            var host = context.DnsEndPoint.Host;
+            var port = context.DnsEndPoint.Port;
+
+            var candidates = new List<(IPAddress Ip, TimeSpan Timeout)>();
+            try
+            {
+                var dnsIps = await Dns.GetHostAddressesAsync(host, ct);
+                // 1) Primero IPs públicas resueltas por DNS
+                foreach (var ip in dnsIps.Where(ip => !IsPrivateIpv4(ip)))
+                    candidates.Add((ip, TimeSpan.FromSeconds(10)));
+                // 2) Luego IPs privadas (timeout corto de 2.5s para no colgar si no hay ruta interna)
+                foreach (var ip in dnsIps.Where(IsPrivateIpv4))
+                    candidates.Add((ip, TimeSpan.FromMilliseconds(2500)));
+            }
+            catch (SocketException)
+            {
+                // Si el DNS falla por completo, pasamos directo a FallbackIps
+            }
+
+            // 3) Respaldo WAF público solo para el host SSP configurado (mantiene TLS SNI y Host intactos)
+            if (string.Equals(host, sspHost, StringComparison.OrdinalIgnoreCase))
+            {
+                var seen = candidates.Select(c => c.Ip).ToHashSet();
+                foreach (var fallbackIp in fallbackIps)
+                {
+                    if (seen.Add(fallbackIp))
+                        candidates.Add((fallbackIp, TimeSpan.FromSeconds(10)));
+                }
+            }
+
+            Exception? lastError = null;
+            foreach (var (ip, connectTimeout) in candidates)
+            {
+                var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+                {
+                    NoDelay = true
+                };
+                try
+                {
+                    using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    attemptCts.CancelAfter(connectTimeout);
+                    await socket.ConnectAsync(ip, port, attemptCts.Token);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    socket.Dispose();
+                    lastError = ex;
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            }
+
+            throw lastError ?? new SocketException((int)SocketError.HostUnreachable);
+        };
+
+        return handler;
+    }
+
+    internal static bool IsPrivateIpv4(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6)
+            ip = ip.MapToIPv4();
+
+        if (ip.AddressFamily != AddressFamily.InterNetwork)
+            return false;
+
+        var b = ip.GetAddressBytes();
+        return b[0] == 10
+            || (b[0] == 172 && b[1] is >= 16 and <= 31)
+            || (b[0] == 192 && b[1] == 168)
+            || (b[0] == 169 && b[1] == 254);
     }
 }

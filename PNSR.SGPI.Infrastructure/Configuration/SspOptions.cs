@@ -43,4 +43,11 @@ public sealed class SspOptions
 
     /// <summary>Si es false (recomendado), el endpoint público del Geovisor ignora bypassCache=true para no saturar la API SSP.</summary>
     public bool AllowGeovisorBypassCache { get; set; } = false;
+
+    /// <summary>
+    /// IPs públicas de respaldo del WAF de monitoreo.vivienda.gob.pe usadas automáticamente cuando
+    /// el DNS interno devuelve una IP privada sin ruta (p. ej. 192.168.136.230).
+    /// Mantiene intactos TLS SNI, validación de certificado y encabezado Host.
+    /// </summary>
+    public string[] FallbackIps { get; set; } = ["119.8.159.73", "119.8.159.101", "119.8.159.53"];
 }
