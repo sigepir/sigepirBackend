@@ -43,89 +43,126 @@ public sealed class CurvaSOficialAdapter(
             var dev2Raw = await dev2Task;
             var raw = await mesTask;
 
-            decimal pimAnio = 0m;
-            int targetYear = anioVigente;
-            if (!string.IsNullOrWhiteSpace(dev2Raw) && dev2Raw.Length > 2)
-            {
-                using var dev2Doc = JsonDocument.Parse(dev2Raw);
-                if (dev2Doc.RootElement.ValueKind == JsonValueKind.Array)
-                {
-                    var rows = dev2Doc.RootElement.EnumerateArray()
-                        .Select(r => new
-                        {
-                            Anio = TryGetInt(r, "NUM_ANIO") ?? 0,
-                            Pim = TryGetDecimal(r, "MTO_PIM") ?? 0m,
-                            Dev = TryGetDecimal(r, "MTO_DEVEN") ?? 0m
-                        })
-                        .Where(x => x.Anio > 0)
-                        .OrderByDescending(x => x.Anio)
-                        .ToList();
-
-                    var chosen = rows.FirstOrDefault(x => x.Anio == anioVigente && (x.Pim > 0m || x.Dev > 0m))
-                        ?? rows.FirstOrDefault(x => x.Pim > 0m || x.Dev > 0m);
-                    if (chosen is not null)
-                    {
-                        targetYear = chosen.Anio;
-                        pimAnio = chosen.Pim > 0m ? chosen.Pim : chosen.Dev;
-                    }
-                }
-            }
-
-            if (string.IsNullOrWhiteSpace(raw) || raw.Length <= 2) return [];
-
-            using var doc = JsonDocument.Parse(raw);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0) return [];
-
-            var monthlyRows = doc.RootElement.EnumerateArray()
-                .Select(r => new
-                {
-                    Anio = TryGetInt(r, "NUM_ANIO") ?? 0,
-                    Mes = TryGetInt(r, "COD_MES") ?? 0,
-                    Dev = TryGetDecimal(r, "MTO_DEVEN") ?? 0m,
-                    Prog = TryGetDecimal(r, "MTO_PROG") ?? 0m,
-                    Act = TryGetDecimal(r, "MTO_ACT") ?? 0m
-                })
-                .Where(x => x.Anio == targetYear && x.Mes is >= 1 and <= 12)
-                .GroupBy(x => x.Mes)
-                .Select(g => new
-                {
-                    Mes = g.Key,
-                    Dev = g.Sum(x => x.Dev),
-                    Prog = g.Sum(x => x.Prog > 0m ? x.Prog : x.Act)
-                })
-                .OrderBy(x => x.Mes)
-                .ToList();
-
-            if (monthlyRows.Count == 0) return [];
-
-            var totalDev = monthlyRows.Sum(x => x.Dev);
-            var totalProg = monthlyRows.Sum(x => x.Prog);
-            var denomFin = pimAnio > 0m ? pimAnio : (totalDev > 0m ? totalDev : 1m);
-            var denomProg = totalProg > 0m ? totalProg : denomFin;
-
-            var result = new List<SspCurvaSPayload>();
-            decimal acumDev = 0m, acumProg = 0m;
-            foreach (var m in monthlyRows)
-            {
-                acumDev += m.Dev;
-                acumProg += m.Prog;
-                var finPct = Math.Round(Math.Clamp(acumDev / denomFin * 100m, 0m, 100m), 2);
-                var progPct = totalProg > 0m
-                    ? Math.Round(Math.Clamp(acumProg / denomProg * 100m, 0m, 100m), 2)
-                    : 0m;
-                var lastDay = DateTime.DaysInMonth(targetYear, m.Mes);
-                var day = (targetYear == today.Year && m.Mes == today.Month) ? Math.Min(lastDay, today.Day) : lastDay;
-                var fecha = new DateOnly(targetYear, m.Mes, day);
-                result.Add(new SspCurvaSPayload(fecha, progPct, 0m, finPct));
-            }
-
-            return result;
+            return ParseCurvaSFromSsiJson(dev2Raw, raw, today);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "CurvaSOficialAdapter: no se pudo consultar serie mensual para CUI {Cui}.", cui);
             return [];
         }
+    }
+
+    internal static IReadOnlyList<SspCurvaSPayload> ParseCurvaSFromSsiJson(string? dev2Raw, string? mesRaw, DateOnly today)
+    {
+        if (string.IsNullOrWhiteSpace(mesRaw) || mesRaw.Length <= 2) return [];
+
+        var anioVigente = today.Year;
+        var dev2ByYear = new Dictionary<int, (decimal Pim, decimal Dev)>();
+        int targetYear = anioVigente;
+
+        if (!string.IsNullOrWhiteSpace(dev2Raw) && dev2Raw.Length > 2)
+        {
+            using var dev2Doc = JsonDocument.Parse(dev2Raw);
+            if (dev2Doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                var rows = dev2Doc.RootElement.EnumerateArray()
+                    .Select(r => new
+                    {
+                        Anio = TryGetInt(r, "NUM_ANIO") ?? 0,
+                        Pim = TryGetDecimal(r, "MTO_PIM") ?? 0m,
+                        Dev = TryGetDecimal(r, "MTO_DEVEN") ?? 0m
+                    })
+                    .Where(x => x.Anio > 0)
+                    .GroupBy(x => x.Anio)
+                    .Select(g => new
+                    {
+                        Anio = g.Key,
+                        Pim = g.Sum(x => x.Pim),
+                        Dev = g.Sum(x => x.Dev)
+                    })
+                    .OrderByDescending(x => x.Anio)
+                    .ToList();
+
+                foreach (var r in rows)
+                    dev2ByYear[r.Anio] = (r.Pim, r.Dev);
+
+                var chosen = rows.FirstOrDefault(x => x.Anio == anioVigente && (x.Pim > 0m || x.Dev > 0m))
+                    ?? rows.FirstOrDefault(x => x.Pim > 0m || x.Dev > 0m);
+                if (chosen is not null)
+                    targetYear = chosen.Anio;
+            }
+        }
+
+        using var doc = JsonDocument.Parse(mesRaw);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0) return [];
+
+        var allMonthly = doc.RootElement.EnumerateArray()
+            .Select(r => new
+            {
+                Anio = TryGetInt(r, "NUM_ANIO") ?? 0,
+                Mes = TryGetInt(r, "COD_MES") ?? 0,
+                Dev = TryGetDecimal(r, "MTO_DEVEN") ?? 0m,
+                Prog = TryGetDecimal(r, "MTO_PROG") ?? 0m,
+                Act = TryGetDecimal(r, "MTO_ACT") ?? 0m
+            })
+            .Where(x => x.Anio > 0 && x.Mes is >= 1 and <= 12)
+            .ToList();
+
+        if (allMonthly.Count == 0) return [];
+
+        // Si el año elegido en DEV2 aún no tiene filas en MES, usar el último año con serie mensual real
+        var yearRows = allMonthly.Where(x => x.Anio == targetYear).ToList();
+        if (yearRows.Count == 0)
+        {
+            var fallbackYear = allMonthly
+                .GroupBy(x => x.Anio)
+                .OrderByDescending(g => g.Any(x => x.Dev > 0m || x.Prog > 0m || x.Act > 0m))
+                .ThenByDescending(g => g.Key)
+                .Select(g => g.Key)
+                .First();
+            targetYear = fallbackYear;
+            yearRows = allMonthly.Where(x => x.Anio == targetYear).ToList();
+        }
+
+        var monthlyRows = yearRows
+            .GroupBy(x => x.Mes)
+            .Select(g => new
+            {
+                Mes = g.Key,
+                Dev = g.Sum(x => x.Dev),
+                Prog = g.Sum(x => x.Prog > 0m ? x.Prog : x.Act)
+            })
+            .OrderBy(x => x.Mes)
+            .ToList();
+
+        if (monthlyRows.Count == 0) return [];
+
+        decimal pimAnio = 0m;
+        if (dev2ByYear.TryGetValue(targetYear, out var dev2Target))
+            pimAnio = dev2Target.Pim > 0m ? dev2Target.Pim : dev2Target.Dev;
+
+        var totalDev = monthlyRows.Sum(x => x.Dev);
+        var totalProg = monthlyRows.Sum(x => x.Prog);
+        var denomFin = pimAnio > 0m ? pimAnio : (totalDev > 0m ? totalDev : 1m);
+        var denomProg = totalProg > 0m ? totalProg : denomFin;
+
+        var result = new List<SspCurvaSPayload>();
+        decimal acumDev = 0m, acumProg = 0m;
+        foreach (var m in monthlyRows)
+        {
+            acumDev += m.Dev;
+            acumProg += m.Prog;
+            var finPct = Math.Round(Math.Clamp(acumDev / denomFin * 100m, 0m, 100m), 2);
+            var progPct = totalProg > 0m
+                ? Math.Round(Math.Clamp(acumProg / denomProg * 100m, 0m, 100m), 2)
+                : 0m;
+            var lastDay = DateTime.DaysInMonth(targetYear, m.Mes);
+            var day = (targetYear == today.Year && m.Mes == today.Month) ? Math.Min(lastDay, today.Day) : lastDay;
+            var fecha = new DateOnly(targetYear, m.Mes, day);
+            result.Add(new SspCurvaSPayload(fecha, progPct, 0m, finPct));
+        }
+
+        return result;
     }
 
     private static int? TryGetInt(JsonElement el, string prop)

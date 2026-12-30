@@ -30,14 +30,16 @@ public sealed class PnsrMonitoreoController(
     /// <remarks>
     /// ### Contrato de compatibilidad con el Mapa Nacional (sin paginación)
     /// - **Sin paginación:** cuando no se envía `idProyecto`, retorna **la cartera completa de todo el país** en un solo arreglo `data[]` para pintarlos directamente en el mapa del Perú.
-    /// - Conserva intacto el envelope `{ success, message, data, errors }` y **todos los campos originales del SSP** (`idProyecto`, `codigoUnificado`, `nomProyecto`, `depa`, `prov`, `dist`, `dCoordenada1`, `dCoordenada2`, etc.).
+    /// - Conserva intacto el envelope `{ success, message, data, errors }` y **todos los campos originales del SSP** (`idProyecto`, `codigoUnificado`, `nomProyecto`, `anio`, `depa`, `prov`, `dist`, `dCoordenada1`, `dCoordenada2`, etc.).
+    ///   - **Significado del campo `anio`:** corresponde al **año de registro / creación original del proyecto en el SSP-MVCS** (p. ej. `2013`, `2021`, `2024`), y no al año fiscal vigente. El Visor debe etiquetarlo acorde (p. ej. *«Año de registro SSP»* o *«Año de inicio»*).
     /// - Añade campos/nodos adicionales en cada objeto de `data[]` cruzados por `codigoUnificado` (CUI):
     ///   1. `estadoProyecto` (estado actual del proyecto), `unidadPnsr` / `unidadPnsrNombre` (unidad del PNSR a cargo) y `montoInversion` (costo de inversión en soles).
     ///   2. `ubigeoDistrito` (`"200304"`) y `ubigeoProyecto` (`{ departamento, provincia, distrito, ccpp, ccppLista, fuente }`): UBIGEO oficial INEI normalizado a 2/4/6/10 dígitos (sin espacios) manteniendo intacto el campo original `ubigeo` de SSP.
-    ///   3. `riesgo`: semáforo 5x5 (`nivelRiesgo`, `severidadSemaforo`, `colorHex`, `puntajeMaximo`, contadores por nivel, `alertasCriticas` e `items[]`).
+    ///   3. `riesgo`: semáforo 5x5 (`nivelRiesgo` — `"CRÍTICO"`, `"ALTA"`, `"MODERADA"`, `"BAJA"` o `"SIN RIESGOS REGISTRADOS"`, `severidadSemaforo`, `colorHex`, `puntajeMaximo`, contadores por nivel, `alertasCriticas` e `items[]`).
     ///   4. `priorizado`: proyectos priorizados (`esPriorizado`, `meta`, `fechaMeta`, `sustento`, `fechaDesde`). Independiente de compromisos/contingencia.
     ///   5. `compromisos`: compromisos de la bandeja con su tipo (`esCompromiso`, `esContingencia`, `tipo`: `Compromiso` | `Contingencia`, `total`, `totalCompromiso`, `totalContingencia`, `pendientes`, `enCurso`, `cumplidos`, `vencidos` e `items[]`).
     ///   6. `obrasParalizadas`: estado real de obras paralizadas y fichas de destrabe (`enDesarrollo: false`, `estadoModulo: "ACTIVO"`, `esParalizada`, `tieneFichaDestrabe`, `estadoObra`, `subEstado`, `motivo`, `hitoActual`, `fechaParalizacion`, `fechaEstimadaDestrabe`, `responsable`, `presupuestoNecesario2027`, `apm2027`, `fechaActualizacion` y `detalle` cuando `incluirDetalle=true`).
+    ///   7. `actualizacion`: fecha y hora real de la última actualización del proyecto (en hora oficial de Perú `UTC-5`, nunca generada por reloj) y su fuente real (`fechaHora`, `fechaHoraUtc`, `fechaFormateada`, `fuente`: `"SSP"` | `"Obras paralizadas"` | `"SIGEPIR"`, `fuenteCodigo`, `modulo` y `texto` listo para mostrar, p. ej. `"Actualizado al 30/12/2026, 13:20 – Fuente: SSP"`).
     ///
     /// ### Rendimiento y frescura de datos
     /// - **Caché L1 pre-serializada (`byte[]` UTF-8) + `ETag`/`304 Not Modified`:** responde desde RAM en **&lt; 20 ms** comprimido con Brotli/Gzip. Si el cliente envía `If-None-Match` y no hubo cambios, responde `304 Not Modified` (0 bytes).
@@ -53,7 +55,7 @@ public sealed class PnsrMonitoreoController(
     /// <param name="departamento">Filtro opcional sobre la cartera nacional por departamento (compara contra `depa`, insensible a mayúsculas). Ej.: `CUSCO`.</param>
     /// <param name="provincia">Filtro opcional por provincia (compara contra `prov`).</param>
     /// <param name="distrito">Filtro opcional por distrito (compara contra `dist`).</param>
-    /// <param name="nivelRiesgo">Filtro opcional por nivel de riesgo: `CRÍTICO`, `ALTA`, `MODERADA`, `BAJA`, `SIN_RIESGO` o `ALTOS` (`CRÍTICO` + `ALTA`).</param>
+    /// <param name="nivelRiesgo">Filtro opcional por nivel de riesgo: `CRÍTICO`, `ALTA`, `MODERADA`, `BAJA`, `SIN RIESGOS REGISTRADOS` (o `SIN_RIESGO`) y `ALTOS` (`CRÍTICO` + `ALTA`).</param>
     /// <param name="tipoCompromiso">Filtro opcional por tipo de compromiso en bandeja: `Compromiso` o `Contingencia`.</param>
     /// <param name="soloPriorizados">Si es `true`, devuelve únicamente proyectos marcados como priorizados en la plataforma.</param>
     /// <param name="soloConRiesgos">Si es `true`, devuelve únicamente proyectos que tienen al menos un riesgo activo.</param>

@@ -564,7 +564,79 @@ public sealed class ProyectoAndSeguimientoService(
             }
         }
 
-        // Respaldo real con seguimientos semanales registrados + punto vigente SSP cuando no existe cronograma F12-B en SSI
+        // Respaldo 1: serie mensual oficial SIAF/MEF (Mes = 1..12) ya sincronizada en [Ext].[TMP_MefPresupuestos]
+        if (curvaS.Count == 0 && esEjecucionObra)
+        {
+            var monthlyPresRaw = await db.CacheMefPresupuestos.AsNoTracking()
+                .Include(m => m.Fuente)
+                .Where(m => m.Cui == cui && m.Mes >= 1 && m.Mes <= 12)
+                .Select(m => new
+                {
+                    m.Anio,
+                    m.Mes,
+                    m.Devengado,
+                    m.FechaCorte,
+                    FuenteCodigo = m.Fuente != null ? m.Fuente.Codigo : null
+                })
+                .ToListAsync(ct);
+
+            if (monthlyPresRaw.Count > 0)
+            {
+                var targetAnio = presRow is not null && monthlyPresRaw.Any(m => m.Anio == presRow.Anio)
+                    ? (int)presRow.Anio
+                    : (int)monthlyPresRaw.Max(m => m.Anio);
+
+                var bestByMonth = monthlyPresRaw
+                    .Where(m => m.Anio == targetAnio)
+                    .GroupBy(m => m.Mes)
+                    .Select(g => g
+                        .OrderByDescending(x => x.FuenteCodigo == "SIAF_OGEI" ? 3 : x.FuenteCodigo == "SSI_MEF" ? 2 : 1)
+                        .ThenByDescending(x => x.FechaCorte)
+                        .First())
+                    .OrderBy(m => m.Mes)
+                    .ToList();
+
+                if (bestByMonth.Count > 0)
+                {
+                    var totalDevMes = bestByMonth.Sum(m => m.Devengado);
+                    var pimBase = presRow is not null && presRow.Anio == targetAnio && presRow.Pim > 0m
+                        ? presRow.Pim
+                        : (totalDevMes > 0m ? totalDevMes : 0m);
+
+                    if (pimBase > 0m)
+                    {
+                        var progSsp = Math.Round(Math.Clamp(pg.CacheSsp?.AvanceFisicoProg ?? 0m, 0m, 100m), 2);
+                        var fisSsp = Math.Round(Math.Clamp(pg.CacheSsp?.AvanceFisicoReal ?? 0m, 0m, 100m), 2);
+                        var lastIdx = bestByMonth.Count - 1;
+                        decimal acumDev = 0m;
+                        var pts = new List<CurvaSPuntoDto>(bestByMonth.Count);
+
+                        for (var i = 0; i < bestByMonth.Count; i++)
+                        {
+                            var m = bestByMonth[i];
+                            acumDev += m.Devengado;
+                            var finPctMes = Math.Round(Math.Clamp(acumDev / pimBase * 100m, 0m, 100m), 2);
+                            var lastDay = DateTime.DaysInMonth(targetAnio, m.Mes);
+                            var day = (targetAnio == fechaCorte.Year && m.Mes == fechaCorte.Month)
+                                ? Math.Min(lastDay, fechaCorte.Day)
+                                : lastDay;
+                            var fechaPt = new DateOnly(targetAnio, m.Mes, day);
+                            pts.Add(new CurvaSPuntoDto(
+                                fechaPt,
+                                i == lastIdx ? progSsp : 0m,
+                                i == lastIdx ? fisSsp : 0m,
+                                finPctMes));
+                        }
+
+                        curvaS = pts;
+                        fuenteCurvaS = bestByMonth.Last().FuenteCodigo ?? "SIAF_OGEI";
+                        fechaActCurvaS = bestByMonth.Max(m => m.FechaCorte);
+                    }
+                }
+            }
+        }
+
+        // Respaldo 2: seguimientos semanales registrados + punto vigente SSP cuando no existe serie mensual SSI ni SIAF
         if (curvaS.Count == 0 && esEjecucionObra)
         {
             var finPctActual = presRow is not null && presRow.Pim > 0m

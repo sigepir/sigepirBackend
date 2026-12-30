@@ -207,7 +207,7 @@ public sealed class PnsrMonitoreoService(
                         ElapsedMs: swTotal.ElapsedMilliseconds);
                 }
 
-                var enrichedList = await EnrichRowsAsync(sspPayload.Rows, opts, incluirDetalle, soloActivos, scopeKey, localVersion, ct);
+                var enrichedList = await EnrichRowsAsync(sspPayload.Rows, sspPayload.FetchedAtUtc, opts, incluirDetalle, soloActivos, scopeKey, localVersion, ct);
                 var envelope = new SspApiResponse<IReadOnlyList<JsonObject>>(true, "OK", enrichedList, null);
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, CompactJsonOptions);
                 var etag = BuildWeakETag(tipo, scopeKey, incluirDetalle, soloActivos, sspPayload.HashSha256, localVersion, enrichedList.Count);
@@ -241,7 +241,7 @@ public sealed class PnsrMonitoreoService(
         }
 
         // 3. Ruta con filtros o proyecto puntual (idProyecto)
-        var filteredRows = await EnrichRowsAsync(sspPayload.Rows, opts, incluirDetalle, soloActivos, scopeKey, localVersion, ct);
+        var filteredRows = await EnrichRowsAsync(sspPayload.Rows, sspPayload.FetchedAtUtc, opts, incluirDetalle, soloActivos, scopeKey, localVersion, ct);
         var filteredEnvelope = new SspApiResponse<IReadOnlyList<JsonObject>>(true, "OK", filteredRows, null);
         var filteredBytes = JsonSerializer.SerializeToUtf8Bytes(filteredEnvelope, CompactJsonOptions);
         var filteredEtag = ComputeShortETagFromBytes(filteredBytes);
@@ -276,12 +276,13 @@ public sealed class PnsrMonitoreoService(
         var scopeKey = GetCurrentScopeKey();
         var localVersion = cacheInvalidator.LocalEnrichmentVersion;
 
-        var enriched = await EnrichRowsAsync(sspPayload.Rows, opts, incluirDetalle, soloActivos, scopeKey, localVersion, ct);
+        var enriched = await EnrichRowsAsync(sspPayload.Rows, sspPayload.FetchedAtUtc, opts, incluirDetalle, soloActivos, scopeKey, localVersion, ct);
         return new SspApiResponse<IReadOnlyList<JsonObject>>(true, "OK", enriched, null);
     }
 
     private async Task<List<JsonObject>> EnrichRowsAsync(
         IReadOnlyList<JsonObject> rawRows,
+        DateTimeOffset sspUpdatedAtUtc,
         PnsrMonitoreoFilter opts,
         bool incluirDetalle,
         bool soloActivos,
@@ -351,6 +352,7 @@ public sealed class PnsrMonitoreoService(
         var hasTipoCompFilter = tipoCompFilter.Length > 0;
 
         var applyActiveFilter = soloActivos && enrichmentByCui.Count > 0;
+        var peruTimeZone = ResolvePeruTimeZone(sspOptionsAccessor.Value.SyncTimeZoneId);
         var enriched = new List<JsonObject>(applyActiveFilter ? enrichmentByCui.Count : rawRows.Count);
         for (var i = 0; i < rawRows.Count; i++)
         {
@@ -379,7 +381,7 @@ public sealed class PnsrMonitoreoService(
                 && (info is null || (info.CompromisosPendientes + info.CompromisosEnCurso + info.CompromisosVencidos) == 0)) continue;
             if (opts.SoloParalizadas == true && (info is null || !info.EsParalizada)) continue;
 
-            if (hasRiskFilter && !MatchesRiskLevel(info?.NivelRiesgo ?? "SIN_RIESGO", riskFilter)) continue;
+            if (hasRiskFilter && !MatchesRiskLevel(info?.NivelRiesgo ?? "SIN RIESGOS REGISTRADOS", riskFilter)) continue;
 
             var row = (JsonObject)cachedRow.DeepClone();
 
@@ -393,6 +395,7 @@ public sealed class PnsrMonitoreoService(
             row["priorizado"] = BuildPriorizadoNode(info);
             row["compromisos"] = BuildCompromisosNode(info, incluirDetalle);
             row["obrasParalizadas"] = BuildObrasParalizadasNode(info, incluirDetalle);
+            row["actualizacion"] = BuildActualizacionNode(sspUpdatedAtUtc, info, peruTimeZone);
 
             enriched.Add(row);
         }
@@ -826,7 +829,8 @@ public sealed class PnsrMonitoreoService(
                         Meta = pg.Priorizacion.MetaPriorizada != null ? pg.Priorizacion.MetaPriorizada.Descripcion : null,
                         pg.Priorizacion.FechaMeta,
                         pg.Priorizacion.Sustento,
-                        pg.Priorizacion.FechaInicioVigencia
+                        pg.Priorizacion.FechaInicioVigencia,
+                        UltimaFecha = pg.Priorizacion.FechaModificacion ?? pg.Priorizacion.FechaCreacion
                     }
                     : null
             })
@@ -887,7 +891,8 @@ public sealed class PnsrMonitoreoService(
                 ImpVal = r.EscalaImpacto != null ? (decimal?)r.EscalaImpacto.ValorNumerico : null,
                 NivelCod = r.NivelRiesgo != null ? r.NivelRiesgo.Codigo : null,
                 EstadoCod = r.EstadoRiesgo != null ? r.EstadoRiesgo.Codigo : null,
-                EstadoDesc = r.EstadoRiesgo != null ? r.EstadoRiesgo.Descripcion : string.Empty
+                EstadoDesc = r.EstadoRiesgo != null ? r.EstadoRiesgo.Descripcion : string.Empty,
+                UltimaFecha = r.FechaModificacion ?? r.FechaCreacion
             })
             .ToListAsync(ct))
             .Where(r => pgIds.Contains(r.ProyectoGestionId) && r.EstadoCod != null && riskScoringService.IsActiveRisk(r.EstadoCod))
@@ -917,7 +922,8 @@ public sealed class PnsrMonitoreoService(
                 c.Decision,
                 c.ResponsableTexto,
                 c.FechaCompromiso,
-                c.EstadoCompromiso
+                c.EstadoCompromiso,
+                UltimaFecha = c.FechaModificacion ?? c.FechaCreacion
             })
             .ToListAsync(ct))
             .Where(c => pgIds.Contains(c.ProyectoGestionId))
@@ -944,11 +950,25 @@ public sealed class PnsrMonitoreoService(
                 d.Apm2027,
                 d.ProcesoSeleccionJson,
                 d.MotivoInclusionRetiro,
-                d.FechaActualizacion))
+                d.FechaActualizacion,
+                d.FechaModificacion ?? d.FechaCreacion))
             .ToListAsync(ct))
             .Where(d => pgIds.Contains(d.ProyectoGestionId))
             .GroupBy(d => d.ProyectoGestionId)
             .ToDictionary(g => g.Key, g => g.First());
+
+        var ultimoSeguimientoByPry = (await (filterByIds
+                ? db.SeguimientosSemanales.AsNoTracking().Where(s => pgIds.Contains(s.ProyectoGestionId))
+                : db.SeguimientosSemanales.AsNoTracking())
+            .GroupBy(s => s.ProyectoGestionId)
+            .Select(g => new
+            {
+                ProyectoGestionId = g.Key,
+                UltimaFecha = g.Max(x => x.FechaModificacion ?? x.FechaCreacion)
+            })
+            .ToListAsync(ct))
+            .Where(x => pgIds.Contains(x.ProyectoGestionId))
+            .ToDictionary(x => x.ProyectoGestionId, x => x.UltimaFecha);
 
         var result = new Dictionary<string, ProjectEnrichmentSnapshot>(pgs.Count, StringComparer.OrdinalIgnoreCase);
 
@@ -1016,13 +1036,41 @@ public sealed class PnsrMonitoreoService(
                 : (!string.IsNullOrWhiteSpace(sspInfo?.UnidadSspCodigo) ? sspInfo.UnidadSspCodigo : null);
             decimal? montoInversion = sspInfo is not null ? sspInfo.CostoInversion : null;
 
+            DateTimeOffset? localUpdateUtc = null;
+            string? localUpdateFuente = null;
+            string? localUpdateFuenteCodigo = null;
+            string? localUpdateModulo = null;
+
+            void ConsiderLocalUpdate(DateTimeOffset? candidateUtc, string fuente, string fuenteCodigo, string modulo)
+            {
+                if (!candidateUtc.HasValue) return;
+                if (!localUpdateUtc.HasValue || candidateUtc.Value > localUpdateUtc.Value)
+                {
+                    localUpdateUtc = candidateUtc.Value;
+                    localUpdateFuente = fuente;
+                    localUpdateFuenteCodigo = fuenteCodigo;
+                    localUpdateModulo = modulo;
+                }
+            }
+
+            if (destrabe is not null)
+                ConsiderLocalUpdate(destrabe.UltimaFechaUtc, "Obras paralizadas", "OBRAS_PARALIZADAS", "Destrabe");
+            if (pRisks.Count > 0)
+                ConsiderLocalUpdate(pRisks.Max(r => r.UltimaFecha), "SIGEPIR", "SIGEPIR", "Riesgos");
+            if (pComps.Count > 0)
+                ConsiderLocalUpdate(pComps.Max(c => c.UltimaFecha), "SIGEPIR", "SIGEPIR", "Compromisos");
+            if (pg.Priorizacion is not null)
+                ConsiderLocalUpdate(pg.Priorizacion.UltimaFecha, "SIGEPIR", "SIGEPIR", "Priorización");
+            if (ultimoSeguimientoByPry.TryGetValue(pg.ProyectoGestionId, out var ultSegUtc))
+                ConsiderLocalUpdate(ultSegUtc, "SIGEPIR", "SIGEPIR", "Seguimiento");
+
             result[pg.Cui] = new ProjectEnrichmentSnapshot(
                 FallbackUbigeo6: ubigeoByCui.GetValueOrDefault(pg.Cui),
                 EstadoProyecto: estadoProyecto,
                 UnidadPnsr: unidadPnsr,
                 UnidadPnsrNombre: pg.UnidadNombre,
                 MontoInversion: montoInversion,
-                NivelRiesgo: string.IsNullOrWhiteSpace(nivel) ? "SIN_RIESGO" : nivel,
+                NivelRiesgo: string.IsNullOrWhiteSpace(nivel) ? "SIN RIESGOS REGISTRADOS" : nivel,
                 SeveridadSemaforo: semaforo,
                 ColorHex: colorHex,
                 PuntajeMaximo: maxScore,
@@ -1048,7 +1096,11 @@ public sealed class PnsrMonitoreoService(
                 CompromisoItems: compItems,
                 EsParalizada: esParalizada,
                 EstadoSspParalizacion: esParalizadaSsp ? estadoSsp : null,
-                Destrabe: destrabe);
+                Destrabe: destrabe,
+                UltimaActualizacionLocalUtc: localUpdateUtc,
+                UltimaActualizacionLocalFuente: localUpdateFuente,
+                UltimaActualizacionLocalFuenteCodigo: localUpdateFuenteCodigo,
+                UltimaActualizacionLocalModulo: localUpdateModulo);
         }
 
         return result;
@@ -1077,8 +1129,8 @@ public sealed class PnsrMonitoreoService(
 
         return new JsonObject
         {
-            ["nivelRiesgo"] = info?.NivelRiesgo ?? "SIN_RIESGO",
-            ["severidadSemaforo"] = info?.SeveridadSemaforo ?? "SIN_RIESGO",
+            ["nivelRiesgo"] = info?.NivelRiesgo ?? "SIN RIESGOS REGISTRADOS",
+            ["severidadSemaforo"] = info?.SeveridadSemaforo ?? "SIN RIESGOS REGISTRADOS",
             ["colorHex"] = info?.ColorHex ?? "#7F8FA6",
             ["puntajeMaximo"] = info?.PuntajeMaximo ?? 0m,
             ["totalActivos"] = info?.RiesgosTotalActivos ?? 0,
@@ -1329,7 +1381,7 @@ public sealed class PnsrMonitoreoService(
             "ALTO" or "ALTA" => actualNivel == "ALTA",
             "MEDIO" or "MEDIA" or "MODERADO" or "MODERADA" => actualNivel == "MODERADA",
             "BAJO" or "BAJA" => actualNivel == "BAJA",
-            "SIN_RIESGO" or "SIN RIESGO" or "NINGUNO" => actualNivel == "SIN_RIESGO",
+            "SIN_RIESGO" or "SIN RIESGO" or "SIN RIESGO REGISTRADO" or "SIN_RIESGO_REGISTRADO" or "SIN RIESGOS REGISTRADOS" or "SIN_RIESGOS_REGISTRADOS" or "NINGUNO" => actualNivel == "SIN RIESGOS REGISTRADOS",
             _ => NormalizeText(actualNivel) == expectedNormalized
         };
 
@@ -1340,7 +1392,7 @@ public sealed class PnsrMonitoreoService(
             "ALTA" => ("ALTO_ROJO", "#DF1021"),
             "MODERADA" => ("MEDIO_AMARILLO", "#E9A21F"),
             "BAJA" => ("BAJO_VERDE", "#2E9B62"),
-            _ => ("SIN_RIESGO", "#7F8FA6")
+            _ => ("SIN RIESGOS REGISTRADOS", "#7F8FA6")
         };
 
     private static string? TryReadStringNode(JsonObject obj, string prop)
@@ -1399,7 +1451,85 @@ public sealed class PnsrMonitoreoService(
         decimal? Apm2027,
         string? ProcesoSeleccionJson,
         string? MotivoInclusionRetiro,
-        DateOnly FechaActualizacion);
+        DateOnly FechaActualizacion,
+        DateTimeOffset UltimaFechaUtc);
+
+    internal sealed record ProjectUpdateInfo(
+        string FechaHora,
+        string FechaHoraUtc,
+        string FechaFormateada,
+        string Fuente,
+        string FuenteCodigo,
+        string? Modulo,
+        string Texto);
+
+    internal static TimeZoneInfo ResolvePeruTimeZone(string? configuredTimeZoneId)
+    {
+        foreach (var id in new[] { configuredTimeZoneId, "America/Lima", "SA Pacific Standard Time" })
+        {
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+            catch (TimeZoneNotFoundException) { }
+            catch (InvalidTimeZoneException) { }
+        }
+        return TimeZoneInfo.CreateCustomTimeZone("PET", TimeSpan.FromHours(-5), "Peru Time", "Peru Standard Time");
+    }
+
+    internal static ProjectUpdateInfo ResolveProjectUpdateInfo(
+        DateTimeOffset sspUpdatedAtUtc,
+        DateTimeOffset? localUpdatedAtUtc,
+        string? localFuente,
+        string? localFuenteCodigo,
+        string? localModulo,
+        TimeZoneInfo peruTimeZone)
+    {
+        var useLocal = localUpdatedAtUtc.HasValue
+            && !string.IsNullOrWhiteSpace(localFuente)
+            && localUpdatedAtUtc.Value > sspUpdatedAtUtc;
+
+        var effectiveUtc = (useLocal ? localUpdatedAtUtc!.Value : sspUpdatedAtUtc).ToUniversalTime();
+        var fuente = useLocal ? localFuente! : "SSP";
+        var fuenteCodigo = useLocal ? (localFuenteCodigo ?? "SIGEPIR") : "SSP";
+        var modulo = useLocal ? localModulo : null;
+
+        var localPeru = TimeZoneInfo.ConvertTime(effectiveUtc, peruTimeZone);
+        var fechaFormateada = localPeru.ToString("dd/MM/yyyy, HH:mm", CultureInfo.InvariantCulture);
+        var texto = $"Actualizado al {fechaFormateada} – Fuente: {fuente}";
+
+        return new ProjectUpdateInfo(
+            FechaHora: localPeru.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
+            FechaHoraUtc: effectiveUtc.ToString("O", CultureInfo.InvariantCulture),
+            FechaFormateada: fechaFormateada,
+            Fuente: fuente,
+            FuenteCodigo: fuenteCodigo,
+            Modulo: modulo,
+            Texto: texto);
+    }
+
+    private static JsonObject BuildActualizacionNode(
+        DateTimeOffset sspUpdatedAtUtc,
+        ProjectEnrichmentSnapshot? info,
+        TimeZoneInfo peruTimeZone)
+    {
+        var resolved = ResolveProjectUpdateInfo(
+            sspUpdatedAtUtc,
+            info?.UltimaActualizacionLocalUtc,
+            info?.UltimaActualizacionLocalFuente,
+            info?.UltimaActualizacionLocalFuenteCodigo,
+            info?.UltimaActualizacionLocalModulo,
+            peruTimeZone);
+
+        return new JsonObject
+        {
+            ["fechaHora"] = resolved.FechaHora,
+            ["fechaHoraUtc"] = resolved.FechaHoraUtc,
+            ["fechaFormateada"] = resolved.FechaFormateada,
+            ["fuente"] = resolved.Fuente,
+            ["fuenteCodigo"] = resolved.FuenteCodigo,
+            ["modulo"] = resolved.Modulo,
+            ["texto"] = resolved.Texto
+        };
+    }
 
     private sealed record ProjectEnrichmentSnapshot(
         string? FallbackUbigeo6,
@@ -1433,5 +1563,9 @@ public sealed class PnsrMonitoreoService(
         IReadOnlyList<CompromisoItemSnapshot> CompromisoItems,
         bool EsParalizada,
         string? EstadoSspParalizacion,
-        DestrabeSnapshot? Destrabe);
+        DestrabeSnapshot? Destrabe,
+        DateTimeOffset? UltimaActualizacionLocalUtc,
+        string? UltimaActualizacionLocalFuente,
+        string? UltimaActualizacionLocalFuenteCodigo,
+        string? UltimaActualizacionLocalModulo);
 }
