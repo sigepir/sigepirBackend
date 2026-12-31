@@ -637,6 +637,10 @@ public sealed partial class SspMonitoreoSspClient(
     private static string MapEtapa(string? tipoProyecto, string? estado, string? subEstado)
     {
         var txt = $"{tipoProyecto} {estado} {subEstado}".ToUpperInvariant();
+        if (txt.Contains("SALDO"))
+        {
+            return txt.Contains("EXPEDIENTE") ? "OBRA_EXPEDIENTE_SALDO" : "OBRA_SALDO";
+        }
         if (txt.Contains("LIQUID") || txt.Contains("CONCLUID") || txt.Contains("RECEPC")) return "CIERRE";
         if (txt.Contains("EXPEDIENTE")) return "EXPEDIENTE_TECNICO";
         if (txt.Contains("FICHA") || txt.Contains("PERFIL") || txt.Contains("ESTUDIO")) return "FICHA_TECNICA";

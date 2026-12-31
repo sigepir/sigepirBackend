@@ -326,8 +326,25 @@ public sealed class SincronizacionService(
                         }
 
                         var nombreCorto = Trunc(!string.IsNullOrWhiteSpace(item.NombreCorto) ? item.NombreCorto : nombreOficial, 150);
+                        var estadoParaCulm = item.EstadoCodigo;
+                        if (!string.IsNullOrWhiteSpace(item.ContratoJson)
+                            && (item.ContratoJson.Contains("PARALIZ", StringComparison.OrdinalIgnoreCase)
+                                || item.ContratoJson.Contains("SUSPEND", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            try
+                            {
+                                using var cj = System.Text.Json.JsonDocument.Parse(item.ContratoJson);
+                                if (cj.RootElement.TryGetProperty("ssp", out var sspEl)
+                                    && sspEl.TryGetProperty("estadoEjecucion", out var estEj)
+                                    && estEj.ValueKind == System.Text.Json.JsonValueKind.String)
+                                {
+                                    estadoParaCulm = $"{item.EstadoCodigo} {estEj.GetString()}";
+                                }
+                            }
+                            catch (System.Text.Json.JsonException) { }
+                        }
                         var culminaAnio = ExternalServices.Ssp.SspMonitoreoSspClient.DetermineCulminaAnioVigente(
-                            item.EtapaCodigo, item.EstadoCodigo, item.AvanceFisicoReal, item.AvanceFisicoProg, item.FechaTerminoVigente, today.Year);
+                            item.EtapaCodigo, estadoParaCulm, item.AvanceFisicoReal, item.AvanceFisicoProg, item.FechaTerminoVigente, today.Year);
                         var uo = uosByCode.GetValueOrDefault(item.UnidadSspCodigo) ?? defaultUo;
 
                         if (!existingPgs.TryGetValue(item.Cui, out var pg))

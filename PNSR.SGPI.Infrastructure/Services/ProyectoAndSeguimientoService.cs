@@ -1659,10 +1659,20 @@ public sealed class ProyectoAndSeguimientoService(
     private static string NormalizeEtapaFront(string? codigo, string? descripcion)
     {
         var raw = $"{codigo} {descripcion}".ToUpperInvariant();
-        if (raw.Contains("FICHA")) return "Ficha técnica";
+        if (raw.Contains("SALDO"))
+        {
+            return raw.Contains("EXPEDIENTE") ? "Obra (expediente de saldo)" : "Obra (saldo)";
+        }
+        if (raw.Contains("FICHA") || raw.Contains("PREINVERSION") || raw.Contains("PREINVERSIÓN")) return "Ficha técnica";
         if (raw.Contains("EXPEDIENTE")) return "Expediente técnico";
-        if (raw.Contains("DESTRABE") || raw.Contains("SALDO")) return "Destrabe";
+        if (raw.Contains("EJECUCION") || raw.Contains("EJECUCIÓN") || raw.Trim() == "OBRA") return "Ejecución de obra";
+        if (raw.Contains("DESTRABE")) return "Destrabe";
         if (raw.Contains("CIERRE") || raw.Contains("LIQUIDAC")) return "Cierre";
+        if (!string.IsNullOrWhiteSpace(descripcion))
+        {
+            var trimmed = descripcion.Trim().ToLowerInvariant();
+            return char.ToUpperInvariant(trimmed[0]) + trimmed[1..];
+        }
         return "Ejecución de obra";
     }
 
