@@ -230,6 +230,51 @@ BEGIN TRY
       AND [FechaFinVigencia] IS NULL
       AND ([CorteBajaMax] <> 0.050 OR [CorteAltaMin] <> 0.140);
 
+    /* Garantizar alcance de unidad orgánica por defecto para todo usuario activo creado desde Administración */
+    INSERT INTO [Sec].[REL_UsuarioUnidades]
+        ([UsuarioId], [UnidadOrganicaId], [Alcance], [PuedeValidar], [EsSoloLectura], [Activo], [Eliminado], [FechaCreacion], [VersionRegistro])
+    SELECT
+        u.[UsuarioId],
+        u.[UnidadOrganicaId],
+        CASE
+            WHEN EXISTS (
+                SELECT 1
+                FROM [Sec].[REL_UsuarioRoles] ur
+                INNER JOIN [Sec].[MAE_Roles] r ON r.[RolId] = ur.[RolId]
+                WHERE ur.[UsuarioId] = u.[UsuarioId]
+                  AND ur.[Activo] = 'S' AND ur.[Eliminado] = 'N'
+                  AND r.[Activo] = 'S'
+                  AND UPPER(r.[AlcanceDefecto]) IN (N'TODO', N'GLOBAL')
+            ) THEN N'TODO'
+            WHEN EXISTS (
+                SELECT 1
+                FROM [Sec].[REL_UsuarioRoles] ur
+                INNER JOIN [Sec].[MAE_Roles] r ON r.[RolId] = ur.[RolId]
+                WHERE ur.[UsuarioId] = u.[UsuarioId]
+                  AND ur.[Activo] = 'S' AND ur.[Eliminado] = 'N'
+                  AND r.[Activo] = 'S'
+                  AND UPPER(r.[AlcanceDefecto]) = N'UNIDAD'
+            ) THEN N'UNIDAD'
+            ELSE N'PROPIO'
+        END,
+        CASE WHEN u.[EsValidador] = 'S' OR u.[EsCoordinador] = 'S' THEN 'S' ELSE 'N' END,
+        'N',
+        'S',
+        'N',
+        SYSDATETIMEOFFSET(),
+        1
+    FROM [Sec].[MAE_Usuarios] u
+    WHERE u.[Activo] = 'S'
+      AND u.[Eliminado] = 'N'
+      AND u.[UnidadOrganicaId] IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1
+          FROM [Sec].[REL_UsuarioUnidades] uu
+          WHERE uu.[UsuarioId] = u.[UsuarioId]
+            AND uu.[Activo] = 'S'
+            AND uu.[Eliminado] = 'N'
+      );
+
     COMMIT TRANSACTION;
     PRINT N'OK: 08_Update_Prod_Ajustes_S01_S65.sql aplicado correctamente.';
 END TRY
