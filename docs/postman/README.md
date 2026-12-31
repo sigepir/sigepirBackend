@@ -60,7 +60,7 @@ Clave por defecto en ambiente `Development`: **`Pnsr#2026Ok!`**
 
 | Correo | Rol | Unidad | Validador |
 |---|---|---|---|
-| `admin.sscpi@vivienda.gob.pe` | `ADMINISTRADOR` | UPP | No |
+| `admin.sigepir@vivienda.gob.pe` | `ADMINISTRADOR` | UPP | No |
 | `cmendoza@vivienda.gob.pe` | `ANALISTA_UPP` | UPP | No |
 | `de@vivienda.gob.pe` | `DIRECCION_EJECUTIVA` | DE | No |
 | `lquispe@vivienda.gob.pe` | `COORDINADOR_VALIDADOR` | UTP | Sí |
