@@ -15,6 +15,8 @@ public sealed class RiskScoringServiceTests
     [InlineData(0.500, 0.100, true, 0.050, "BAJA", false, "BAJA")]       // Exact boundary 0.050 => BAJA
     [InlineData(0.300, 0.200, true, 0.060, "MODERADA", false, "MODERADA")]
     [InlineData(0.900, 0.200, true, 0.180, "ALTA", false, "ALTA")]       // Exact boundary 0.180 => ALTA
+    [InlineData(0.700, 0.400, true, 0.280, "ALTA", false, "ALTA")]       // 0.280 => ALTA
+    [InlineData(0.900, 0.800, true, 0.720, "ALTA", true, "CRITICO")]     // S-59: 0.720 => CRITICO por puntaje (> 0.280)
     [InlineData(0.900, 0.200, false, 0.180, "ALTA", true, "CRITICO")]    // ALTA + !mitigable => CRITICO
     [InlineData(0.700, 0.800, false, 0.560, "ALTA", true, "CRITICO")]
     [InlineData(0.500, 0.200, false, 0.100, "MODERADA", false, "MODERADA")] // MODERADA + !mitigable stays MODERADA
