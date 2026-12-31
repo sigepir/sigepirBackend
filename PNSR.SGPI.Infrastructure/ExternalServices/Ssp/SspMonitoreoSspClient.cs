@@ -198,6 +198,11 @@ public sealed partial class SspMonitoreoSspClient(
         DateOnly? fechaTermino,
         int anioVigente)
     {
+        var estadoNorm = (estadoCodigo ?? string.Empty).Trim().ToUpperInvariant();
+        if (estadoNorm.Contains("PARALIZ", StringComparison.Ordinal)
+            || estadoNorm.Contains("SUSPEND", StringComparison.Ordinal))
+            return "No";
+
         if (etapaCodigo is "FICHA_TECNICA" or "EXPEDIENTE_TECNICO")
             return fechaTermino.HasValue && fechaTermino.Value.Year <= anioVigente ? "Sí" : "Duda";
 
@@ -238,7 +243,7 @@ public sealed partial class SspMonitoreoSspClient(
         var depUpper = (g.Depa ?? "SIN_DEP").Trim().ToUpperInvariant();
         var provUpper = (g.Prov ?? depUpper).Trim().ToUpperInvariant();
         var distUpper = (g.Dist ?? provUpper).Trim().ToUpperInvariant();
-        var zonaUpper = IsAmazoniaDepartment(depUpper) ? "SELVA" : "SIERRA";
+        var zonaUpper = ResolveZonaGeografica(depUpper);
 
         // Normalización de ubigeo según doc §5.2: Trim() y separar múltiples ubigeos por coma
         var firstUbigeoRaw = (g.Ubigeo ?? string.Empty)
@@ -569,6 +574,17 @@ public sealed partial class SspMonitoreoSspClient(
 
     private static bool IsAmazoniaDepartment(string depUpper) =>
         depUpper is "AMAZONAS" or "LORETO" or "UCAYALI" or "SAN MARTIN" or "SAN MARTÍN" or "MADRE DE DIOS";
+
+    private static bool IsCostaDepartment(string depUpper) =>
+        depUpper is "TUMBES" or "PIURA" or "LAMBAYEQUE" or "LA LIBERTAD" or "LIMA" or "CALLAO" or "PROVINCIA CONSTITUCIONAL DEL CALLAO" or "ICA" or "AREQUIPA" or "MOQUEGUA" or "TACNA";
+
+    public static string ResolveZonaGeografica(string? depUpper)
+    {
+        var norm = (depUpper ?? string.Empty).Trim().ToUpperInvariant();
+        if (IsAmazoniaDepartment(norm)) return "SELVA";
+        if (IsCostaDepartment(norm)) return "COSTA";
+        return "SIERRA";
+    }
 
     private static string InferUnidadOperativa(string? subprograma, string depUpper, string? nombre)
     {
