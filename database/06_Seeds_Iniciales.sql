@@ -481,7 +481,7 @@ MERGE [Sec].[MAE_Usuarios] AS tgt
 USING (
     SELECT v.[CodigoExterno], v.[Correo], v.[NombreCompleto], v.[Cargo], uo.[UnidadOrganicaId], v.[Subunidad], v.[EsValidador], v.[OcultoSelector]
     FROM (VALUES
-        ('admin', N'admin.sscpi@vivienda.gob.pe', N'Administrador TI', N'Administrador del Sistema', 'UPP', N'Oficina de Tecnologías de Información', 'N', 'S')
+        ('admin', N'admin.sigepir@vivienda.gob.pe', N'Administrador TI', N'Administrador del Sistema', 'UPP', N'Oficina de Tecnologías de Información', 'N', 'S')
     ) AS v([CodigoExterno],[Correo],[NombreCompleto],[Cargo],[UoCod],[Subunidad],[EsValidador],[OcultoSelector])
     INNER JOIN [Sec].[MAE_UnidadesOrganicas] AS uo ON uo.[Codigo] = v.[UoCod]
 ) AS src
@@ -495,7 +495,7 @@ USING (
     SELECT u.[UsuarioId], r.[RolId]
     FROM [Sec].[MAE_Usuarios] AS u
     INNER JOIN [Sec].[MAE_Roles] AS r ON r.[Codigo] = 'ADMINISTRADOR'
-    WHERE u.[Correo] = N'admin.sscpi@vivienda.gob.pe'
+    WHERE u.[Correo] = N'admin.sigepir@vivienda.gob.pe'
 ) AS src
 ON tgt.[UsuarioId] = src.[UsuarioId] AND tgt.[RolId] = src.[RolId]
 WHEN NOT MATCHED THEN
@@ -505,7 +505,7 @@ MERGE [Sec].[REL_UsuarioUnidades] AS tgt
 USING (
     SELECT u.[UsuarioId], u.[UnidadOrganicaId], 'TODO' AS [Alcance], 'N' AS [PuedeValidar]
     FROM [Sec].[MAE_Usuarios] AS u
-    WHERE u.[Correo] = N'admin.sscpi@vivienda.gob.pe'
+    WHERE u.[Correo] = N'admin.sigepir@vivienda.gob.pe'
 ) AS src
 ON tgt.[UsuarioId] = src.[UsuarioId] AND tgt.[UnidadOrganicaId] = src.[UnidadOrganicaId]
 WHEN NOT MATCHED THEN
