@@ -207,7 +207,8 @@ public sealed class CatalogoAndParametroService(
                         p.Valor = newVal;
                     }
                     else if (clave.Equals("seguimiento.desfase_fis_fin_pct", StringComparison.OrdinalIgnoreCase)
-                          || clave.Equals("proyeccion.umbral_obra_atrasada_pct", StringComparison.OrdinalIgnoreCase))
+                          || clave.Equals("proyeccion.umbral_obra_atrasada_pct", StringComparison.OrdinalIgnoreCase)
+                          || clave.Equals("riesgos.corte_critico_max_alto", StringComparison.OrdinalIgnoreCase))
                     {
                         ValidateParameterValue(clave, "DECIMAL", newVal);
                         db.Parametros.Add(new Parametro
@@ -393,7 +394,7 @@ public sealed class CatalogoAndParametroService(
         var cerrados = await GetCortesCerradosAsync(ct);
 
         if (cal is null)
-            return new CalendarioCortesDto(1, "08:00", 3, "18:00", 2, "18:00", [], cerrados);
+            return new CalendarioCortesDto(1, "08:00", 5, "16:00", 2, "18:00", [], cerrados);
 
         return new CalendarioCortesDto(
             cal.DiaAperturaSemanal,

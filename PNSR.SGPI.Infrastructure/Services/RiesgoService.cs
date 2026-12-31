@@ -110,8 +110,9 @@ public sealed class RiesgoService(
         var imp = await db.EscalasImpacto.FirstOrDefaultAsync(x => x.Etiqueta == request.I || x.Codigo == request.I, ct)
             ?? throw new DomainRuleException("IMPACTO_INVALIDO", $"Impacto '{request.I}' no encontrado.");
         var umbral = await db.UmbralesRiesgo.Where(u => u.Activo && u.FechaFinVigencia == null).OrderByDescending(u => u.FechaInicioVigencia).FirstAsync(ct);
+        var corteCrit = await parameterCache.GetDecimalAsync("riesgos.corte_critico_max_alto", RiskScoringService.DefaultCorteCriticoMaxAlto, ct);
 
-        var score = riskScoringService.Evaluate(prob.ValorNumerico, imp.ValorNumerico, request.Mitigable, umbral);
+        var score = riskScoringService.Evaluate(prob.ValorNumerico, imp.ValorNumerico, request.Mitigable, umbral, corteCrit);
         var accionesCount = request.Acc?.Count ?? 0;
         var estadoSolicitado = NormalizeEstadoRiesgoCodigo(request.Estado ?? "IDENTIFICADO");
 
@@ -228,8 +229,9 @@ public sealed class RiesgoService(
         var imp = await db.EscalasImpacto.FirstOrDefaultAsync(x => x.Etiqueta == request.I || x.Codigo == request.I, ct)
             ?? throw new DomainRuleException("IMPACTO_INVALIDO", $"Impacto '{request.I}' no encontrado.");
         var umbral = await db.UmbralesRiesgo.Where(u => u.Activo && u.FechaFinVigencia == null).OrderByDescending(u => u.FechaInicioVigencia).FirstAsync(ct);
+        var corteCrit = await parameterCache.GetDecimalAsync("riesgos.corte_critico_max_alto", RiskScoringService.DefaultCorteCriticoMaxAlto, ct);
 
-        var score = riskScoringService.Evaluate(prob.ValorNumerico, imp.ValorNumerico, request.Mitigable, umbral);
+        var score = riskScoringService.Evaluate(prob.ValorNumerico, imp.ValorNumerico, request.Mitigable, umbral, corteCrit);
         var accionesCount = request.Acc?.Count ?? riesgo.PlanAcciones.Count(a => !a.Eliminado);
         var estadoSolicitado = NormalizeEstadoRiesgoCodigo(request.Estado ?? "EN_TRATAMIENTO");
 

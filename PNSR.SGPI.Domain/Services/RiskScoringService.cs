@@ -24,17 +24,22 @@ public sealed class RiskScoringService
         "CERRADO", "PROPUESTO", "RECHAZADO", "Cerrado", "Propuesto", "Rechazado"
     };
 
+    public const decimal DefaultCorteCriticoMaxAlto = 0.280m;
+
     public RiskScoreResult Evaluate(
         decimal probabilidadValor,
         decimal impactoValor,
         bool mitigable,
-        UmbralRiesgo umbralVigente)
+        UmbralRiesgo umbralVigente,
+        decimal? corteCriticoMaxAlto = null)
     {
         ArgumentNullException.ThrowIfNull(umbralVigente);
 
         var puntaje = Math.Round(probabilidadValor * impactoValor, 3, MidpointRounding.AwayFromZero);
         var nivelBase = NivelFromScore(puntaje, umbralVigente.CorteBajaMax, umbralVigente.CorteAltaMin);
-        var esCritico = nivelBase == "ALTA" && !mitigable;
+        var corteCrit = corteCriticoMaxAlto ?? DefaultCorteCriticoMaxAlto;
+        var esCriticoPorPuntaje = (double)puntaje > (double)corteCrit + Tolerance;
+        var esCritico = esCriticoPorPuntaje || (nivelBase == "ALTA" && !mitigable);
         var nivelEfectivoCodigo = esCritico ? "CRITICO" : nivelBase;
         var nivelEfectivoFront = esCritico ? "CRÍTICO" : nivelBase;
 
@@ -62,12 +67,13 @@ public sealed class RiskScoringService
 
     public string? EvaluateProjectRiskLevel(
         IEnumerable<(decimal ProbValor, decimal ImpValor, bool Mitigable, string EstadoCodigo)> projectRisks,
-        UmbralRiesgo umbralVigente)
+        UmbralRiesgo umbralVigente,
+        decimal? corteCriticoMaxAlto = null)
     {
         var active = projectRisks.Where(r => IsActiveRisk(r.EstadoCodigo)).ToList();
         if (active.Count == 0) return null;
 
-        var evaluated = active.Select(r => Evaluate(r.ProbValor, r.ImpValor, r.Mitigable, umbralVigente)).ToList();
+        var evaluated = active.Select(r => Evaluate(r.ProbValor, r.ImpValor, r.Mitigable, umbralVigente, corteCriticoMaxAlto)).ToList();
         if (evaluated.Any(e => e.EsCritico)) return "CRÍTICO";
 
         var maxScore = evaluated.Max(e => e.Puntaje);
