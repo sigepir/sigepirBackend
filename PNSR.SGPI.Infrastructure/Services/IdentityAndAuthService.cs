@@ -442,12 +442,25 @@ public sealed class IdentityAndAuthService(
         foreach (var role in me.Roles) claims.Add(new Claim(ClaimTypes.Role, role));
         foreach (var perm in me.Permisos) claims.Add(new Claim("perm", perm));
 
-        var hasGlobal = me.AlcanceUnidades.Any(a => a.Alcance.Equals("TODO", StringComparison.OrdinalIgnoreCase));
+        var roleHasGlobal = user.UsuarioRoles.Any(ur =>
+            ur.Activo && ur.Rol is not null && ur.Rol.Activo && IsGlobalAlcance(ur.Rol.AlcanceDefecto));
+        var hasGlobal = roleHasGlobal || me.AlcanceUnidades.Any(a => IsGlobalAlcance(a.Alcance));
         claims.Add(new Claim("scope_global", hasGlobal ? "S" : "N"));
+        var emittedUnitIds = new HashSet<long>();
+        var emittedValIds = new HashSet<long>();
         foreach (var au in me.AlcanceUnidades)
         {
-            claims.Add(new Claim("uo_id", au.UnidadOrganicaId.ToString()));
-            if (au.PuedeValidar) claims.Add(new Claim("uo_val", au.UnidadOrganicaId.ToString()));
+            if (emittedUnitIds.Add(au.UnidadOrganicaId))
+                claims.Add(new Claim("uo_id", au.UnidadOrganicaId.ToString()));
+            if (au.PuedeValidar && emittedValIds.Add(au.UnidadOrganicaId))
+                claims.Add(new Claim("uo_val", au.UnidadOrganicaId.ToString()));
+        }
+        if (user.UnidadOrganicaId > 0)
+        {
+            if (emittedUnitIds.Add(user.UnidadOrganicaId))
+                claims.Add(new Claim("uo_id", user.UnidadOrganicaId.ToString()));
+            if ((user.EsValidador || user.EsCoordinador) && emittedValIds.Add(user.UnidadOrganicaId))
+                claims.Add(new Claim("uo_val", user.UnidadOrganicaId.ToString()));
         }
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey));
@@ -544,6 +557,16 @@ public sealed class IdentityAndAuthService(
                 !uu.EsSoloLectura && uu.PuedeValidar))
             .ToList();
 
+        if (alcanceUnidades.Count == 0 && user.UnidadOrganica is not null)
+        {
+            var defaultAlcance = ResolveDefaultAlcanceFromRoles(activeRoles);
+            alcanceUnidades.Add(new AlcanceUnidadDto(
+                user.UnidadOrganicaId,
+                user.UnidadOrganica.Codigo,
+                defaultAlcance,
+                user.EsValidador || user.EsCoordinador));
+        }
+
         var fechaCorte = await parameterCache.GetFechaCorteAsync(timeProvider, ct);
         var rolFront = activeRoles.FirstOrDefault()?.CodigoFront ?? "reg";
 
@@ -635,6 +658,20 @@ public sealed class IdentityAndAuthService(
             sspUltimaActualizacion,
             sspProximaActualizacion,
             fuentesEstado);
+    }
+
+    private static bool IsGlobalAlcance(string? alcance) =>
+        string.Equals(alcance, "TODO", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(alcance, "GLOBAL", StringComparison.OrdinalIgnoreCase);
+
+    private static string ResolveDefaultAlcanceFromRoles(IEnumerable<Rol> activeRoles)
+    {
+        var list = activeRoles as IList<Rol> ?? activeRoles.ToList();
+        if (list.Any(r => IsGlobalAlcance(r.AlcanceDefecto)))
+            return "TODO";
+        if (list.Any(r => string.Equals(r.AlcanceDefecto, "UNIDAD", StringComparison.OrdinalIgnoreCase)))
+            return "UNIDAD";
+        return "PROPIO";
     }
 
     private async Task LogSessionAuditAsync(long? userId, string correo, string evento, string detalle, CancellationToken ct)

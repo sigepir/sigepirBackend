@@ -547,11 +547,15 @@ public sealed class NotificacionService(
                 result.Add(u.UsuarioId);
             }
 
-            // 3. Para alertas Críticas: incluir también dirección/alcance GLOBAL
+            // 3. Para alertas Críticas: incluir también dirección/alcance GLOBAL (TODO)
             if (alerta.Severidad == "Crítica")
             {
-                var esGlobal = u.UsuarioUnidades.Any(uu => !uu.Eliminado && uu.Activo && uu.Alcance == "GLOBAL")
-                    || u.UsuarioRoles.Any(ur => !ur.Eliminado && ur.Activo && ur.Rol?.AlcanceDefecto == "GLOBAL");
+                var esGlobal = u.UsuarioUnidades.Any(uu => !uu.Eliminado && uu.Activo
+                        && (string.Equals(uu.Alcance, "TODO", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(uu.Alcance, "GLOBAL", StringComparison.OrdinalIgnoreCase)))
+                    || u.UsuarioRoles.Any(ur => !ur.Eliminado && ur.Activo
+                        && (string.Equals(ur.Rol?.AlcanceDefecto, "TODO", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(ur.Rol?.AlcanceDefecto, "GLOBAL", StringComparison.OrdinalIgnoreCase)));
                 if (esGlobal)
                 {
                     result.Add(u.UsuarioId);

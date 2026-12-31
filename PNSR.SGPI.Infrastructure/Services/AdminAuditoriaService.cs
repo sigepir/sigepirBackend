@@ -185,6 +185,41 @@ public sealed class AdminAuditoriaService(
                     }
                 }
             }
+            else
+            {
+                var defaultAlcance = roles.Any(r =>
+                        string.Equals(r.AlcanceDefecto, "TODO", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(r.AlcanceDefecto, "GLOBAL", StringComparison.OrdinalIgnoreCase))
+                    ? "TODO"
+                    : roles.Any(r => string.Equals(r.AlcanceDefecto, "UNIDAD", StringComparison.OrdinalIgnoreCase))
+                        ? "UNIDAD"
+                        : "PROPIO";
+                var puedeValidarDefault = request.EsValidador || request.EsCoordinador;
+
+                var existingDefaultAu = await db.UsuarioUnidades
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(x => x.UsuarioId == user.UsuarioId && x.UnidadOrganicaId == uo.UnidadOrganicaId, ct);
+
+                if (existingDefaultAu is null)
+                {
+                    db.UsuarioUnidades.Add(new UsuarioUnidad
+                    {
+                        UsuarioId = user.UsuarioId,
+                        UnidadOrganicaId = uo.UnidadOrganicaId,
+                        Alcance = defaultAlcance,
+                        PuedeValidar = puedeValidarDefault
+                    });
+                }
+                else
+                {
+                    existingDefaultAu.Eliminado = false;
+                    existingDefaultAu.UsuarioEliminacion = null;
+                    existingDefaultAu.FechaEliminacion = null;
+                    existingDefaultAu.Activo = true;
+                    existingDefaultAu.Alcance = defaultAlcance;
+                    existingDefaultAu.PuedeValidar = puedeValidarDefault;
+                }
+            }
 
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
