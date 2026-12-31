@@ -158,6 +158,78 @@ BEGIN TRY
     WHERE [Ruta] LIKE N'%/compromisos%'
       AND [Etiqueta] = N'Compromisos';
 
+    /* ------------------------------------------------------------------------
+       6. S-56: Etapas oficiales de saldos de obra en [Cfg].[MAE_EtapasProyecto],
+          reclasificación inmediata en [Ext].[TMP_SspProyectos] desde SSP real,
+          S-22 (paralizadas nunca culminan en el año) y corte 0.140 en Umbrales
+       ------------------------------------------------------------------------ */
+    MERGE [Cfg].[MAE_EtapasProyecto] AS tgt
+    USING (VALUES
+        ('OBRA_EXPEDIENTE_SALDO', N'OBRA (EXPEDIENTE DE SALDO)', 35),
+        ('OBRA_SALDO',            N'OBRA (SALDO)',               36)
+    ) AS src ([Codigo], [Descripcion], [OrdenVisual])
+    ON tgt.[Codigo] = src.[Codigo]
+    WHEN NOT MATCHED THEN
+        INSERT ([Codigo], [Descripcion], [OrdenVisual], [Activo])
+        VALUES (src.[Codigo], src.[Descripcion], src.[OrdenVisual], 'S');
+
+    DECLARE @EtapaExpSaldoId BIGINT = (SELECT TOP 1 [EtapaProyectoId] FROM [Cfg].[MAE_EtapasProyecto] WHERE [Codigo] = 'OBRA_EXPEDIENTE_SALDO');
+    DECLARE @EtapaObraSaldoId BIGINT = (SELECT TOP 1 [EtapaProyectoId] FROM [Cfg].[MAE_EtapasProyecto] WHERE [Codigo] = 'OBRA_SALDO');
+    DECLARE @EtapaFichaId BIGINT = (SELECT TOP 1 [EtapaProyectoId] FROM [Cfg].[MAE_EtapasProyecto] WHERE [Codigo] = 'FICHA_TECNICA');
+
+    IF @EtapaExpSaldoId IS NOT NULL
+    BEGIN
+        UPDATE [Ext].[TMP_SspProyectos]
+        SET [EtapaProyectoId] = @EtapaExpSaldoId
+        WHERE ISJSON([ContratoJson]) = 1
+          AND UPPER(ISNULL(JSON_VALUE([ContratoJson], '$.ssp.tipoProyecto'), N'')) LIKE N'%SALDO%'
+          AND UPPER(ISNULL(JSON_VALUE([ContratoJson], '$.ssp.tipoProyecto'), N'')) LIKE N'%EXPEDIENTE%'
+          AND [EtapaProyectoId] <> @EtapaExpSaldoId;
+    END;
+
+    IF @EtapaObraSaldoId IS NOT NULL
+    BEGIN
+        UPDATE [Ext].[TMP_SspProyectos]
+        SET [EtapaProyectoId] = @EtapaObraSaldoId
+        WHERE ISJSON([ContratoJson]) = 1
+          AND UPPER(ISNULL(JSON_VALUE([ContratoJson], '$.ssp.tipoProyecto'), N'')) LIKE N'%SALDO%'
+          AND UPPER(ISNULL(JSON_VALUE([ContratoJson], '$.ssp.tipoProyecto'), N'')) NOT LIKE N'%EXPEDIENTE%'
+          AND [EtapaProyectoId] <> @EtapaObraSaldoId;
+    END;
+
+    IF @EtapaFichaId IS NOT NULL
+    BEGIN
+        UPDATE [Ext].[TMP_SspProyectos]
+        SET [EtapaProyectoId] = @EtapaFichaId
+        WHERE ISJSON([ContratoJson]) = 1
+          AND UPPER(ISNULL(JSON_VALUE([ContratoJson], '$.ssp.tipoProyecto'), N'')) LIKE N'%PREINVERSION%'
+          AND [EtapaProyectoId] <> @EtapaFichaId;
+    END;
+
+    /* S-22: Proyectos paralizados o suspendidos en SSP nunca culminan en el año vigente */
+    UPDATE pg
+    SET pg.[CulminaAnioVigente]    = N'No',
+        pg.[EsMultianualSiguiente] = 'S',
+        pg.[FechaModificacion]     = SYSDATETIMEOFFSET(),
+        pg.[VersionRegistro]       = pg.[VersionRegistro] + 1
+    FROM [App].[TRS_ProyectoGestiones] pg
+    INNER JOIN [Ext].[TMP_SspProyectos] c ON c.[Cui] = pg.[Cui]
+    WHERE ISJSON(c.[ContratoJson]) = 1
+      AND (
+            UPPER(ISNULL(JSON_VALUE(c.[ContratoJson], '$.ssp.estadoEjecucion'), N'')) LIKE N'%PARALIZ%'
+         OR UPPER(ISNULL(JSON_VALUE(c.[ContratoJson], '$.ssp.estadoEjecucion'), N'')) LIKE N'%SUSPEND%'
+      )
+      AND pg.[CulminaAnioVigente] <> N'No';
+
+    UPDATE [Cfg].[GEN_UmbralesRiesgo]
+    SET [CorteBajaMax]      = 0.050,
+        [CorteAltaMin]      = 0.140,
+        [FechaModificacion] = SYSDATETIMEOFFSET(),
+        [VersionRegistro]   = [VersionRegistro] + 1
+    WHERE [Activo] = 'S'
+      AND [FechaFinVigencia] IS NULL
+      AND ([CorteBajaMax] <> 0.050 OR [CorteAltaMin] <> 0.140);
+
     COMMIT TRANSACTION;
     PRINT N'OK: 08_Update_Prod_Ajustes_S01_S65.sql aplicado correctamente.';
 END TRY
